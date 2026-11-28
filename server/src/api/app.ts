@@ -3,10 +3,11 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { randomBytes } from "node:crypto";
-import { newRun, applyMove, publicState, type Move, type Run } from "../engine/engine.js";
+import { newRun, applyMove, publicState, movesHash, type Move, type Run } from "../engine/engine.js";
 import { newSeed, seedHash, sha256Hex } from "../engine/layout.js";
 import { RULES, DOORS, type Door } from "../engine/rules.js";
-import type { Store } from "../store/store.js";
+import type { DayRecord, Store } from "../store/store.js";
+import type { ChainRun } from "../chain/solana.js";
 import { homePage, playPage, watchPage } from "./pages.js";
 
 export type AppOptions = {
@@ -17,6 +18,15 @@ export type AppOptions = {
   makeSeed?: (day: number) => string;
   /** Shown on /health so you can check which store a deploy is using. */
   storeKind?: "supabase" | "memory";
+  /** Solana writer (chain/solana.ts BreachChain). Optional: without it the game runs off-chain. */
+  chain?: ChainWriter | null;
+};
+
+/** What the API needs from the chain. BreachChain implements it; tests pass a fake. */
+export type ChainWriter = {
+  commitDay(day: number, seedHashHex: string): Promise<string | null>;
+  recordRun(r: ChainRun): Promise<string | null>;
+  info?(day: number): Promise<Record<string, unknown>>;
 };
 
 export const utcDay = (d = new Date()) =>
@@ -61,16 +71,59 @@ export function createApp(opts: AppOptions) {
   }
 
   const stateJson = async (run: Run, error: string | null = null) =>
-    publicState(run, { crowd: await crowdFor(run), error });
+    publicState(run, { crowd: await crowdFor(run), error, receipt_tx: run.receipt_tx ?? null });
 
   const loadRun = async (id: string) => store.getRun(id);
+
+  // ---- Solana: seal each day before play, write a receipt for each finished run ----
+  const chain = opts.chain ?? null;
+  const committed = new Set<number>();
+  /** Commit the day's seed hash on-chain before its first run (once per day per server). Never blocks play on failure. */
+  async function ensureCommitted(d: DayRecord) {
+    if (!chain || committed.has(d.day)) return;
+    try {
+      const sig = await chain.commitDay(d.day, d.seed_hash);
+      committed.add(d.day);
+      if (sig) console.log(`[chain] day ${d.day} committed: ${sig}`);
+    } catch (e) {
+      console.error(`[chain] commit_day ${d.day} failed (play continues):`, (e as Error).message);
+    }
+  }
+  const receiptsInFlight = new Set<string>();
+  /** Write a run receipt in the background, retrying a few times; then store its tx in the run. */
+  function recordReceipt(run: Run, attempt = 1) {
+    if (!chain || run.status === "playing" || run.receipt_tx || receiptsInFlight.has(run.run_id)) return;
+    receiptsInFlight.add(run.run_id);
+    (async () => {
+      try {
+        const day = await store.getDay(run.day);
+        if (day) await ensureCommitted(day); // a receipt needs its day on-chain
+        const sig = await chain.recordRun({
+          run_id: run.run_id, day: run.day, mode: run.mode, player: run.player, moves_hash: movesHash(run.moves),
+          score: run.score, status: run.status as ChainRun["status"], floors_cleared: run.floors_cleared,
+        });
+        if (sig) {
+          const rec = await store.getRun(run.run_id);
+          if (rec) await store.saveRun({ ...rec.run, receipt_tx: sig }, rec.run.turn);
+          console.log(`[chain] receipt ${run.run_id}: ${sig}`);
+        }
+        receiptsInFlight.delete(run.run_id);
+      } catch (e) {
+        receiptsInFlight.delete(run.run_id);
+        console.error(`[chain] record_run ${run.run_id} attempt ${attempt} failed:`, (e as Error).message);
+        if (attempt < 5) setTimeout(() => recordReceipt(run, attempt + 1), 3000 * attempt).unref?.();
+      }
+    })();
+  }
 
   app.get("/", (c) => c.html(homePage()));
   app.get("/health", (c) => c.json({ ok: true, store: opts.storeKind ?? "memory" }));
 
   app.get("/api/days/today", async (c) => {
     const d = await getDay(today());
-    return c.json({ day: d.day, seed_hash: d.seed_hash, revealed: d.revealed, seed: d.revealed ? d.seed : null });
+    await ensureCommitted(d);
+    const onchain = chain?.info ? await chain.info(d.day).catch(() => null) : null;
+    return c.json({ day: d.day, seed_hash: d.seed_hash, revealed: d.revealed, seed: d.revealed ? d.seed : null, onchain });
   });
 
   // Start a run: one call returns the full state plus the play token.
@@ -79,6 +132,7 @@ export function createApp(opts: AppOptions) {
     const mode = body.mode === "byte" ? "byte" : "human";
     const player = cleanName(body.player) || (mode === "byte" ? "Byte" : "anon");
     const day = await getDay(today());
+    await ensureCommitted(day); // the vault is sealed on Solana before the first door opens
     const run_id = randomBytes(6).toString("hex");
     const play_token = randomBytes(24).toString("hex");
     const run = newRun({ run_id, player, mode, day: day.day, seed: day.seed });
@@ -132,6 +186,7 @@ export function createApp(opts: AppOptions) {
       for (const [voter, door] of votes) results.set(voter, doors[door] === "cash" || doors[door] === "key");
       if (results.size) await store.addVoterResults(results);
     }
+    if (res.run.status !== "playing") recordReceipt(res.run);
     return c.json(await stateJson(res.run));
   });
 

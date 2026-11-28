@@ -282,3 +282,39 @@ describe("Byte manifest (BREACH.md)", () => {
     expect(md).not.toMatch(/send the current turn/i);
   });
 });
+
+describe("Solana wiring (fake chain)", () => {
+  it("seals the day before the first run and writes a receipt when a run ends", async () => {
+    const calls: string[] = [];
+    const receipts: any[] = [];
+    const chain = {
+      async commitDay(day: number, hash: string) { calls.push(`commit:${day}:${hash.length}`); return "SIGDAY"; },
+      async recordRun(r: any) { calls.push("record"); receipts.push(r); return "SIGRUN"; },
+    };
+    const app = createApp({ store: new MemoryStore(), today: () => 20261129, makeSeed: () => "ab".repeat(32), chain });
+    const req = (path: string, body?: unknown, tok?: string) =>
+      app.request(path, { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json", ...(tok ? { Authorization: "Bearer " + tok } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const s = await (await req("/api/runs", { player: "chain-test", mode: "byte" })).json();
+    expect(calls).toEqual(["commit:20261129:64"]); // committed before the run existed
+    await req("/api/runs", { player: "second" });
+    expect(calls).toHaveLength(1); // once per day
+    await req(`/api/runs/${s.run_id}/moves`, { move: "open_door", door: "left" }, s.play_token);
+    const end = await (await req(`/api/runs/${s.run_id}/moves`, { move: "cash_out" }, s.play_token)).json();
+    for (let i = 0; i < 50 && !receipts.length; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(receipts).toEqual([{ run_id: s.run_id, day: 20261129, mode: "byte", player: "chain-test", moves_hash: end.result.moves_hash,
+      score: end.score, status: "cashed_out", floors_cleared: end.result.floors_cleared }]);
+    let after: any;
+    for (let i = 0; i < 50; i++) { after = await (await req(`/api/runs/${s.run_id}`)).json(); if (after.result.receipt_tx) break; await new Promise((r) => setTimeout(r, 10)); }
+    expect(after.result.receipt_tx).toBe("SIGRUN");
+  });
+
+  it("keeps the game playable when the chain is down", async () => {
+    const chain = { async commitDay(): Promise<string | null> { throw new Error("rpc down"); }, async recordRun(): Promise<string | null> { throw new Error("rpc down"); } };
+    const app = createApp({ store: new MemoryStore(), chain });
+    const err = console.error; console.error = () => {};
+    try {
+      const res = await app.request("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      expect(res.status).toBe(201);
+    } finally { console.error = err; }
+  });
+});

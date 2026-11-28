@@ -4,16 +4,19 @@
 import { serve } from "@hono/node-server";
 import { createApp } from "./api/app.js";
 import { pickStore } from "./store/pick.js";
+import { BreachChain } from "./chain/solana.js";
 
 const port = Number(process.env.PORT ?? 3000);
 const hostname = process.env.HOST ?? "0.0.0.0";
 const { store, kind } = await pickStore();
-const app = createApp({ store, storeKind: kind });
+const chain = await BreachChain.fromEnv();
+const app = createApp({ store, storeKind: kind, chain });
 
 serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`BREACH API listening on ${hostname}:${info.port}`);
   console.log(`  play:   http://localhost:${info.port}/play`);
   console.log(`  watch:  http://localhost:${info.port}/watch/<run_id>`);
   console.log(`  health: http://localhost:${info.port}/health`);
+  console.log(chain ? `Solana: ${chain.cluster}, program ${chain.programId.toBase58()}, authority ${chain.authority.toBase58()}` : "Solana: off (set BREACH_AUTHORITY_KEY to seal days and write receipts).");
   console.log(kind === "supabase" ? "Store: Supabase Postgres (runs survive restarts)." : "Store: in-memory (runs are lost when the server restarts). Set SUPABASE_URL + SUPABASE_SERVICE_KEY to keep them.");
 });

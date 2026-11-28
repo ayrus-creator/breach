@@ -31,6 +31,8 @@ export type Run = {
   last_event: LastEvent | null;
   moves: string[]; // canonical move log, e.g. "scan", "open_door:left"
   floors_cleared: number;
+  /** Solana tx of this run's on-chain receipt, once written (after the run ends). */
+  receipt_tx?: string | null;
 };
 
 export function newRun(opts: { run_id: string; player: string; mode: "human" | "byte"; day: number; seed: string }): Run {
