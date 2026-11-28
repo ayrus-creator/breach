@@ -85,3 +85,7 @@ AI coding assistants were used to help write the code, which the hackathon rules
 ## Tech
 
 TypeScript · Node 22 · Hono · Vitest · Solana / Anchor (devnet, planned) · Render
+
+## License
+
+[MIT](LICENSE)
