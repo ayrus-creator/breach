@@ -1,6 +1,7 @@
 // Plain HTML pages. Styling is still basic (the neon look is build step 4).
 // Rule numbers come from rules.ts, so the how-to box and cash preview never drift from the engine.
 import { RULES } from "../engine/rules.js";
+import { SCENE_JS } from "./scene.js";
 
 /** Safe way to drop a value into an inline <script>. */
 const js = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
@@ -209,80 +210,50 @@ document.addEventListener("keydown", (e) => {
 </script></body></html>`;
 }
 
+/** Full-frame 16:9 stage that holds the pixel canvas, letterboxed to fit any window. */
+const STAGE_CSS = `
+  .stage { position: relative; width: min(100vw, calc(100vh * 16 / 9)); aspect-ratio: 16 / 9; margin: 0 auto; background: #090d2a; }
+  .stage canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+`;
+
 /**
- * Spectator page for Byte's iframe. Watch-only, no login, no audio; polls even when the tab is hidden.
- * Layout: Byte's avatar is drawn over the bottom-left 30% of the frame, so that area is left empty.
- * Game panel = top-left (70% of the height), crowd votes = right column.
+ * Spectator page for Byte's iframe. Watch-only, no login, no audio; polls every second, even when the tab is hidden.
+ * The whole frame is one pixel-art canvas (scene.ts). Byte's avatar covers the bottom-left 30% x 30%, so the
+ * scene only draws background there (AVATAR_ZONE); the HUD is top-left and the crowd votes are on the right.
+ * The hidden #warning / #crowd text mirrors the canvas for screen readers.
  */
 export function watchPage(runId: string) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>BREACH – watch</title>
-<style>${BASE_CSS}
-  html, body { height: 100%; }
-  body { max-width: none; margin: 0; padding: 0; overflow: hidden; font-size: clamp(11px, 1.9vmin, 18px); }
-  .watch { display: grid; grid-template-columns: 62% 38%; height: 100vh; }
-  .main { height: 70vh; overflow: hidden; padding: 1.6vmin 2vmin 0; }      /* top-left only */
-  .avatar-zone { height: 30vh; }                                         /* bottom-left: kept clear */
-  .side { grid-row: 1 / span 2; grid-column: 2; padding: 1.6vmin 2vmin; border-left: 1px solid #2a2a2a; background: #0c0c12; overflow: hidden; }
-  h1 { font-size: 1.6em; margin: 0 0 .2em; } #who { opacity: .75; font-size: .9em; }
-  .stats { grid-template-columns: repeat(6, 1fr); margin: .6em 0; } .stat { padding: .4em; }
-  .doors { margin: .6em 0; } .door { padding: .7em .2em; cursor: default; } .door .icon { font-size: 2em; }
-  .cash, .event, .warning { margin: .4em 0; padding: .45em .7em; }
-  .end { padding: .8em; margin: .5em 0; }
-  .side h2 { margin: 0 0 .5em; font-size: 1.2em; letter-spacing: 1px; }
-  .vote { margin: .7em 0; } .vote .lbl { display: flex; justify-content: space-between; font-size: .95em; margin-bottom: .2em; }
-  .vote .bar { height: 1em; } .vote .bar div { background: #59f; } .vote .bar.t div { background: #fc3; }
-  .legend { opacity: .7; font-size: .85em; margin-top: 1em; line-height: 1.5; }
+<style>
+  html, body { margin: 0; height: 100%; background: #05071a; overflow: hidden; }
+  body { display: flex; align-items: center; }
+  ${STAGE_CSS}
 </style></head><body>
-<div class="watch">
-  <div class="main">
-    <h1>BREACH <small style="font-size:.5em;opacity:.7">live</small></h1>
-    <div id="who"></div>
-    <div class="stats" id="stats"></div>
-    <div class="alarm-row"><span id="alarmText"></span></div>
-    <div class="bar" id="alarmBar"><div></div></div>
-    <div class="warning" id="warning"></div>
-    <div class="cash" id="cash"></div>
-    <div class="doors" id="doors"></div>
-    <div class="event" id="event">Loading…</div>
-    <div class="end" id="end" style="display:none"></div>
-    <pre id="raw" hidden></pre>
-  </div>
-  <div class="avatar-zone" aria-hidden="true"></div>
-  <aside class="side">
-    <h2>👥 CROWD</h2>
-    <div id="crowd">No votes yet.</div>
-    <div class="legend"><span style="color:#59f">■</span> all votes &nbsp; <span style="color:#fc3">■</span> trusted (usually right)<br>
-    Viewers already played this vault. They may help or lie.</div>
-  </aside>
+<div class="stage" id="stage">
+  <canvas id="scene" width="640" height="360" aria-label="BREACH live: the thief climbs the dragon's tower"></canvas>
+  <div class="sr" aria-live="polite"><span id="status">Loading…</span> <span id="warning"></span> <span id="crowd"></span></div>
 </div>
 <script>
-${RENDER_JS}
+${SCENE_JS}
 const RUN_ID = ${js(runId)};
-const DOOR_NAMES = ["left", "middle", "right"];
-function crowdHtml(c) {
-  if (!c) return "Votes open only on Byte runs.";
-  const max = Math.max(1, ...DOOR_NAMES.map((d) => c.votes[d]));
-  return '<div style="opacity:.8;margin-bottom:.4em">Floor ' + c.floor + '</div>' + DOOR_NAMES.map((d) =>
-    '<div class="vote"><div class="lbl"><b>' + d + '</b><span>' + c.votes[d] + ' · trusted ' + c.trusted_votes[d] + '</span></div>' +
-    '<div class="bar"><div style="width:' + (100 * c.votes[d] / max) + '%"></div></div>' +
-    '<div class="bar t" style="margin-top:2px"><div style="width:' + (100 * c.trusted_votes[d] / max) + '%"></div></div></div>').join("");
-}
+const $ = (id) => document.getElementById(id);
+const scene = BreachScene.create($("scene"), { side: "crowd", live: true });
 async function tick() {
   try {
     const r = await fetch("/api/runs/" + encodeURIComponent(RUN_ID));
     const s = await r.json();
-    if (!r.ok) { $("event").textContent = s.error || "Run not found."; return; }
-    $("who").textContent = s.player + " · vault " + s.day + " · " + s.mode;
-    renderStats(s);
-    $("doors").innerHTML = s.doors.map((d) => '<div class="door ' + (d.revealed || "") + '">' + doorHtml(d) + "</div>").join("");
-    $("crowd").innerHTML = crowdHtml(s.crowd);
-    $("end").style.display = s.done ? "" : "none";
-    if (s.done) { $("end").className = "end " + s.status; $("end").textContent = s.status.toUpperCase().replace("_", " ") + " · score " + s.score; }
+    if (!r.ok) { $("status").textContent = s.error || "Run not found."; return; }
+    scene.update(s);
+    $("status").textContent = s.player + ", floor " + s.floor + "/" + s.max_floors + ", " + s.status + ", loot " + s.loot + ", alarm " + s.alarm + ".";
+    $("warning").textContent = s.warning || "";
+    const c = s.crowd;
+    $("crowd").textContent = c ? "Crowd: left " + c.votes.left + ", middle " + c.votes.middle + ", right " + c.votes.right + "." : "";
   } catch (e) { /* network blip: keep polling */ }
 }
 tick();
-setInterval(tick, 2000); // never paused on document.hidden (Byte spec)
+setInterval(tick, 1000); // every second; never paused on document.hidden (Byte spec)
 </script></body></html>`;
 }
 

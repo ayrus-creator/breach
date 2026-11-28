@@ -8,6 +8,7 @@ import { BOTS } from "../src/sim/bots.js";
 import { replay } from "../src/engine/engine.js";
 import { floorLayout } from "../src/engine/layout.js";
 import { RULES } from "../src/engine/rules.js";
+import { AVATAR_ZONE } from "../src/api/scene.js";
 
 const SEED = "cd".repeat(32);
 const DAY = 20261128;
@@ -200,11 +201,15 @@ describe("pages", () => {
     }
   });
 
-  it("watch page keeps the bottom-left clear for Byte's avatar and puts the crowd on the right", async () => {
+  it("watch page is a 16:9 pixel scene that keeps Byte's bottom-left 30% clear, crowd on the right, polls every 1s", async () => {
     const html = await (await fetch(`${base}/watch/x`)).text();
-    expect(html).toMatch(/\.main \{[^}]*height: 70vh/);
-    expect(html).toContain('class="avatar-zone"');
-    expect(html).toMatch(/<aside class="side">[\s\S]*id="crowd"/);
+    expect(html).toContain('<canvas id="scene" width="640" height="360"');
+    expect(html).toContain('side: "crowd"');
+    expect(html).toContain('id="crowd"');
+    expect(html).toContain("setInterval(tick, 1000)");
+    // The avatar box is exactly the bottom-left 30% of width and height of the 640x360 scene.
+    expect(AVATAR_ZONE).toEqual({ x: 0, y: 360 - 108, w: 192, h: 108 }); // 192 = 30% of 640, 108 = 30% of 360
+    expect(html).toContain(JSON.stringify(AVATAR_ZONE));
   });
 
   it("watch page: text/html with the Byte frame-ancestors CSP header (GET)", async () => {
