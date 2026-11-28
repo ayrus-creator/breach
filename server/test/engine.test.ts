@@ -1,0 +1,164 @@
+import { describe, it, expect } from "vitest";
+import { newRun, applyMove, publicState, replay, legalMoves, type Run } from "../src/engine/engine.js";
+import { floorLayout, vaultLayout, newSeed, seedHash } from "../src/engine/layout.js";
+import { RULES, DOORS, type Door, type Content } from "../src/engine/rules.js";
+
+const SEED = "ab".repeat(32);
+const opts = { run_id: "r1", player: "tester", mode: "human" as const, day: 1, seed: SEED };
+const doorWith = (run: Run, c: Content) => DOORS.find((d) => run.layout[run.floor - 1].doors[d] === c);
+const ok = (run: Run, move: any) => {
+  const res = applyMove(run, move, run.turn);
+  expect(res.error).toBeNull();
+  return res.run;
+};
+/** Find a seed whose floor 1 has the given content (for testing specific doors). */
+const seedWhere = (pred: (doors: Record<Door, Content>) => boolean) => {
+  for (let i = 0; i < 10000; i++) {
+    const s = i.toString(16).padStart(64, "0");
+    if (pred(floorLayout(s, 1).doors)) return s;
+  }
+  throw new Error("no seed found");
+};
+
+describe("layout", () => {
+  it("is deterministic per seed and differs across seeds", () => {
+    expect(vaultLayout(SEED)).toEqual(vaultLayout(SEED));
+    expect(vaultLayout(SEED)).not.toEqual(vaultLayout(newSeed()));
+  });
+  it("every floor has exactly one guard, one trap and one cash-or-key", () => {
+    for (let i = 0; i < 200; i++) {
+      for (const f of vaultLayout(newSeed())) {
+        const c = Object.values(f.doors).sort();
+        expect(c.filter((x) => x === "guard")).toHaveLength(1);
+        expect(c.filter((x) => x === "trap")).toHaveLength(1);
+        expect(c.filter((x) => x === "cash" || x === "key")).toHaveLength(1);
+      }
+    }
+  });
+  it("key floors are roughly 20%", () => {
+    let keys = 0, total = 0;
+    for (let i = 0; i < 1000; i++) for (const f of vaultLayout(newSeed())) { total++; if (Object.values(f.doors).includes("key")) keys++; }
+    expect(keys / total).toBeGreaterThan(0.17);
+    expect(keys / total).toBeLessThan(0.23);
+  });
+  it("seed hash is sha256 of the seed bytes", () => {
+    expect(seedHash("00".repeat(32))).toBe("66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925");
+  });
+});
+
+describe("moves", () => {
+  it("starts with the design's numbers", () => {
+    const s = publicState(newRun(opts));
+    expect(s).toMatchObject({ status: "playing", done: false, turn: 0, floor: 1, hp: RULES.start.hp, energy: RULES.start.energy, alarm: 0, key: false, loot: 0, score: 0, result: null });
+    expect(s.legal_moves).toEqual(["open_door", "scan", "cash_out"]);
+  });
+
+  it("cash gives 100 x floor, then next floor adds alarm +5", () => {
+    const run = newRun({ ...opts, seed: seedWhere((d) => Object.values(d).includes("cash")) });
+    const r = ok(run, { move: "open_door", door: doorWith(run, "cash") });
+    expect(r).toMatchObject({ loot: 100, floor: 2, alarm: 5, turn: 1 });
+  });
+
+  it("guard costs 1 hp without a key; key absorbs one guard", () => {
+    const run = newRun(opts);
+    const r = ok(run, { move: "open_door", door: doorWith(run, "guard") });
+    expect(r.hp).toBe(RULES.start.hp - 1);
+    const withKey = { ...r, key: true };
+    const r2 = ok(withKey, { move: "open_door", door: doorWith(withKey, "guard") });
+    expect(r2).toMatchObject({ hp: RULES.start.hp - 1, key: false });
+  });
+
+  it("key door sets key = true", () => {
+    const run = newRun({ ...opts, seed: seedWhere((d) => Object.values(d).includes("key")) });
+    expect(ok(run, { move: "open_door", door: doorWith(run, "key") }).key).toBe(true);
+  });
+
+  it("trap adds alarm; alarm >= limit busts with score 0", () => {
+    const run = newRun(opts);
+    const r = ok(run, { move: "open_door", door: doorWith(run, "trap") });
+    expect(r.alarm).toBe(RULES.alarmPerTrap + RULES.alarmPerFloorEntered);
+    const hot = { ...r, alarm: RULES.alarmLimit - RULES.alarmPerTrap, loot: 500 };
+    const r2 = ok(hot, { move: "open_door", door: doorWith(hot, "trap") });
+    expect(r2).toMatchObject({ status: "busted", score: 0 });
+  });
+
+  it("hp 0 busts", () => {
+    const run = { ...newRun(opts), hp: 1 };
+    expect(ok(run, { move: "open_door", door: doorWith(run, "guard") }).status).toBe("busted");
+  });
+
+  it("scan costs 1 energy, reveals a hazard, and two scans reveal both hazards", () => {
+    let run = ok(newRun(opts), { move: "scan" });
+    expect(run.energy).toBe(RULES.start.energy - RULES.scanCost);
+    let s = publicState(run);
+    const r1 = s.doors.filter((d) => d.revealed);
+    expect(r1).toHaveLength(1);
+    expect(run.layout[0].doors[r1[0].door]).toBe(r1[0].revealed);
+    run = ok(run, { move: "scan" });
+    s = publicState(run);
+    expect(s.doors.filter((d) => d.revealed)).toHaveLength(2);
+    expect(s.legal_moves).not.toContain("scan"); // nothing left to scan
+  });
+
+  it("scan is not allowed at energy 0", () => {
+    const run = { ...newRun(opts), energy: 0 };
+    expect(legalMoves(run)).not.toContain("scan");
+    expect(applyMove(run, { move: "scan" }).error).toMatch(/Illegal move/);
+  });
+
+  it("cash_out ends with score = loot", () => {
+    const run = ok({ ...newRun(opts), loot: 700 }, { move: "cash_out" });
+    expect(publicState(run)).toMatchObject({ status: "cashed_out", done: true, score: 700, legal_moves: [] });
+  });
+
+  it("clearing floor 10 escapes with loot x 1.5; floors 8-10 pay double", () => {
+    let run: Run = { ...newRun(opts), floor: 10, loot: 1001 };
+    const door = doorWith(run, "cash") ?? doorWith(run, "key")!;
+    const isCash = run.layout[9].doors[door] === "cash";
+    run = ok(run, { move: "open_door", door });
+    const loot = 1001 + (isCash ? 100 * 10 * 2 : 0);
+    expect(run).toMatchObject({ status: "escaped", loot, score: Math.round(loot * 1.5) });
+  });
+});
+
+describe("api-safety rules", () => {
+  it("rejects stale turns in words and keeps state", () => {
+    const run = newRun(opts);
+    const res = applyMove(run, { move: "scan" }, 5);
+    expect(res.error).toMatch(/Stale move.*turn 5.*current turn is 0/);
+    expect(res.run).toBe(run);
+  });
+  it("finished state is sticky", () => {
+    const run = ok(newRun(opts), { move: "cash_out" });
+    const res = applyMove(run, { move: "open_door", door: "left" });
+    expect(res.error).toMatch(/run is over/);
+    expect(res.run).toBe(run);
+  });
+  it("rejects unknown moves and doors", () => {
+    expect(applyMove(newRun(opts), { move: "dance" } as any).error).toMatch(/Illegal move/);
+    expect(applyMove(newRun(opts), { move: "open_door", door: "up" } as any).error).toMatch(/Unknown door/);
+  });
+  it("public state never leaks the seed or unscanned doors", () => {
+    const json = JSON.stringify(publicState(newRun(opts)));
+    expect(json).not.toContain(SEED);
+    expect(json).not.toMatch(/:"(cash|key|guard|trap)"/); // door contents as values (not "cash_out" or the "key" field)
+  });
+  it("public state is well under the 64 KB Byte limit", () => {
+    expect(JSON.stringify(publicState(newRun(opts))).length).toBeLessThan(4000);
+  });
+});
+
+describe("replay", () => {
+  it("replaying the move log reproduces the same final run and moves_hash", () => {
+    let run = newRun(opts);
+    const doorsSeq: Door[] = ["left", "middle", "right"];
+    let i = 0;
+    while (run.status === "playing") {
+      const move = run.energy > 0 && i % 3 === 0 ? { move: "scan" as const } : { move: "open_door" as const, door: doorsSeq[i % 3] };
+      run = ok(run, move);
+      i++;
+    }
+    const again = replay(opts, run.moves);
+    expect(publicState(again)).toEqual(publicState(run));
+  });
+});
