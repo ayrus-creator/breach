@@ -257,19 +257,18 @@ describe("Byte manifest (BREACH.md)", () => {
     for (const [k, path] of Object.entries(api.start.save)) vars[k] = started[path as string];
     expect(vars.breachRun).toBeTruthy();
     expect(vars.playToken).toBeTruthy();
-    let turn = started.turn; // Byte copies the current turn from the state into every action
+    // Byte sends no turn: the manifest must not ask for one (the server treats turn as optional).
     const call = async (name: string, params: Record<string, string> = {}) => {
       const a = api.actions.find((x: any) => x.name === name);
-      expect(a.params.turn.required).toBe(true);
-      const v = { ...vars, turn: String(turn), ...params };
+      expect(a.params.turn).toBeUndefined();
+      expect(JSON.stringify(a.body)).not.toContain("turn");
+      const v = { ...vars, ...params };
       const res = await fetch(base + fill(a.path, v), {
         method: a.method,
         headers: { "Content-Type": "application/json", [api.auth.header]: fill(api.auth.value, v) },
         body: JSON.stringify(fill(a.body, v)),
       });
-      const s = await res.json();
-      turn = s.turn;
-      return s;
+      return await res.json();
     };
     expect((await call("scan")).error).toBeNull();
     expect((await call("open_door", { door: "left" })).error).toBeNull();
@@ -280,5 +279,6 @@ describe("Byte manifest (BREACH.md)", () => {
     expect(state).toEqual(end);
     expect(api.watchUrl).toContain("/watch/{{breachRun}}");
     expect(api.result.score.label.length).toBeLessThanOrEqual(12);
+    expect(md).not.toMatch(/send the current turn/i);
   });
 });

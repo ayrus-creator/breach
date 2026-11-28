@@ -15,6 +15,8 @@ export type AppOptions = {
   today?: () => number;
   /** Seed maker for new days. Tests override it for repeatable vaults. */
   makeSeed?: (day: number) => string;
+  /** Shown on /health so you can check which store a deploy is using. */
+  storeKind?: "supabase" | "memory";
 };
 
 export const utcDay = (d = new Date()) =>
@@ -64,7 +66,7 @@ export function createApp(opts: AppOptions) {
   const loadRun = async (id: string) => store.getRun(id);
 
   app.get("/", (c) => c.html(homePage()));
-  app.get("/health", (c) => c.json({ ok: true }));
+  app.get("/health", (c) => c.json({ ok: true, store: opts.storeKind ?? "memory" }));
 
   app.get("/api/days/today", async (c) => {
     const d = await getDay(today());

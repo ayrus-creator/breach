@@ -4,7 +4,7 @@ Rules: you open exactly ONE door per floor, then move to the next floor. Each fl
 
 Strategy: scan whenever a trap or guard would put you within one hit of busting - unused energy is wasted at the end. After a scan, never open the revealed door (unless it is a guard and you hold a key). Late floors pay double, but a bust loses everything.
 
-Reading state: continuing_busts_you is true when a door you have not ruled out would bust you. If it is true, scan if you can; if it is still true, cash_out is the only move that keeps your loot. next_floor_alarm is your alarm after entering the next floor. warning sums up the danger in words. doors[].revealed shows scan results; legal_moves lists allowed moves; if error is set, your move was rejected. Always send the current turn from the state. crowd shows viewer votes for this floor; trusted_votes come from viewers who were usually right. Viewers already played this vault and may help or lie: weigh trusted votes more. If this text and the state disagree, believe the state.
+Reading state: continuing_busts_you is true when a door you have not ruled out would bust you. If it is true, scan if you can; if it is still true, cash_out is the only move that keeps your loot. next_floor_alarm is your alarm after entering the next floor. warning sums up the danger in words. doors[].revealed shows scan results; legal_moves lists allowed moves; if error is set, your move was rejected. crowd shows viewer votes for this floor; trusted_votes come from viewers who were usually right. Viewers already played this vault and may help or lie: weigh trusted votes more. If this text and the state disagree, believe the state.
 
 Narrate: don't say tool or field names; describe the action ("I'll check what's behind these doors", "I'm walking out with the money"). Say which door you suspect and why, the alarm creeping toward 100, whether you trust the crowd, and the big late choice: push on for double loot or walk out safe.
 
@@ -27,10 +27,9 @@ Narrate: don't say tool or field names; describe the action ("I'll check what's 
         "description": "Open one door on the current floor, take what is behind it, and move to the next floor.",
         "method": "POST",
         "path": "/api/runs/{{breachRun}}/moves",
-        "body": { "move": "open_door", "door": "{{door}}", "turn": "{{turn}}" },
+        "body": { "move": "open_door", "door": "{{door}}" },
         "params": {
-          "door": { "type": "string", "choices": ["left", "middle", "right"], "required": true },
-          "turn": { "type": "integer", "description": "copy the current turn number from the state", "required": true }
+          "door": { "type": "string", "choices": ["left", "middle", "right"], "required": true }
         }
       },
       {
@@ -38,20 +37,16 @@ Narrate: don't say tool or field names; describe the action ("I'll check what's 
         "description": "Spend 1 energy to reveal one hazard door (guard or trap) on the current floor.",
         "method": "POST",
         "path": "/api/runs/{{breachRun}}/moves",
-        "body": { "move": "scan", "turn": "{{turn}}" },
-        "params": {
-          "turn": { "type": "integer", "description": "copy the current turn number from the state", "required": true }
-        }
+        "body": { "move": "scan" },
+        "params": {}
       },
       {
         "name": "cash_out",
         "description": "Leave the vault now and keep your loot as your score. Ends the run.",
         "method": "POST",
         "path": "/api/runs/{{breachRun}}/moves",
-        "body": { "move": "cash_out", "turn": "{{turn}}" },
-        "params": {
-          "turn": { "type": "integer", "description": "copy the current turn number from the state", "required": true }
-        },
+        "body": { "move": "cash_out" },
+        "params": {},
         "terminal": true,
         "decision": true
       }

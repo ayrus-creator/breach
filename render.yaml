@@ -13,3 +13,8 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
+      # Secrets: set the values in the Render dashboard (Environment tab). sync: false = never stored in git.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false

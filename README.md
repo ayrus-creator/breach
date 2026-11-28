@@ -33,12 +33,13 @@ All balance numbers live in one file: [`server/src/engine/rules.ts`](server/src/
 | Part | State |
 |---|---|
 | Rules engine, deterministic vault from a seed, tests, bot simulations | ✅ Done |
-| HTTP API (Byte game spec), play page, terminal play, watch page (stub) | ✅ Done |
+| HTTP API (Byte game spec), play page, terminal play | ✅ Done |
+| Pixel-art watch + play pages (dragon tower, all art drawn in code on canvas), live crowd votes | ✅ Done |
 | Deploy to Render (`render.yaml`) | ✅ Config done |
 | Byte manifest ([`BREACH.md`](BREACH.md)) | ✅ Drafted, needs the deploy URL |
 | Anchor program on Solana devnet: commit the day's seed hash, run receipts, reveal + check | 🚧 Planned |
-| Persistent storage (runs are in memory for now and lost on restart) | 🚧 Planned |
-| Watch page with live votes and QR code, phone-first UI | 🚧 Planned |
+| Persistent storage: Supabase Postgres (`server/supabase/schema.sql`), in-memory fallback for local dev | ✅ Code done |
+| QR code on the watch page for voting | 🚧 Planned |
 
 Full design: [`BREACH_DESIGN.md`](BREACH_DESIGN.md).
 

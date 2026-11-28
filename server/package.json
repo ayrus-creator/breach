@@ -7,9 +7,10 @@
     "sim": "tsx src/sim/sim.ts",
     "typecheck": "tsc --noEmit",
     "play": "tsx src/play.ts",
-    "dev": "tsx src/server.ts",
+    "dev": "node --env-file-if-exists=.env --import tsx src/server.ts",
     "start": "node dist/server.js",
-    "build": "tsc -p tsconfig.build.json"
+    "build": "tsc -p tsconfig.build.json",
+    "test:supabase": "node --env-file=.env node_modules/vitest/vitest.mjs run test/store.test.ts"
   },
   "keywords": [],
   "type": "module",
@@ -24,6 +25,7 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
+    "@supabase/supabase-js": "^2.119.2",
     "hono": "^4.13.23"
   },
   "license": "MIT"
