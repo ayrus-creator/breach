@@ -7,7 +7,7 @@ import { newRun, applyMove, publicState, type Move, type Run } from "../engine/e
 import { newSeed, seedHash, sha256Hex } from "../engine/layout.js";
 import { RULES, DOORS, type Door } from "../engine/rules.js";
 import type { Store } from "../store/store.js";
-import { playPage, watchPage } from "./pages.js";
+import { homePage, playPage, watchPage } from "./pages.js";
 
 export type AppOptions = {
   store: Store;
@@ -63,7 +63,7 @@ export function createApp(opts: AppOptions) {
 
   const loadRun = async (id: string) => store.getRun(id);
 
-  app.get("/", (c) => c.redirect("/play"));
+  app.get("/", (c) => c.html(homePage()));
   app.get("/health", (c) => c.json({ ok: true }));
 
   app.get("/api/days/today", async (c) => {

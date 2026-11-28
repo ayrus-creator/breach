@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { newRun, applyMove, publicState, replay, legalMoves, type Run } from "../src/engine/engine.js";
+import { newRun, applyMove, publicState, replay, legalMoves, danger, type Run } from "../src/engine/engine.js";
 import { floorLayout, vaultLayout, newSeed, seedHash } from "../src/engine/layout.js";
 import { RULES, DOORS, type Door, type Content } from "../src/engine/rules.js";
 
@@ -174,5 +174,77 @@ describe("replay", () => {
     }
     const again = replay(opts, run.moves);
     expect(publicState(again)).toEqual(publicState(run));
+  });
+});
+
+describe("danger read-out (next_floor_alarm, continuing_busts_you, warning)", () => {
+  const at = (patch: Partial<Run>) => ({ ...newRun(opts), ...patch });
+
+  it("calm start: no warning, next floor alarm = alarm + per-floor", () => {
+    const d = danger(newRun(opts));
+    expect(d).toEqual({ next_floor_alarm: RULES.alarmPerFloorEntered, continuing_busts_you: false, warning: null });
+    expect(publicState(newRun(opts))).toMatchObject(d);
+  });
+
+  it("a trap that would bust (after the +3 entry) sets the flag and says to scan", () => {
+    const alarm = RULES.alarmLimit - RULES.alarmPerTrap - RULES.alarmPerFloorEntered; // trap + entry = exactly the limit
+    const d = danger(at({ alarm }));
+    expect(d.continuing_busts_you).toBe(true);
+    expect(d.warning).toMatch(/trap would bust you/i);
+    expect(d.warning).toMatch(/scan/i);
+    expect(danger(at({ alarm: alarm - 1 })).continuing_busts_you).toBe(false);
+  });
+
+  it("scanning the deadly trap rules it out: flag off, warning names the door to avoid", () => {
+    const run = at({ alarm: 80 });
+    const trap = doorWith(run, "trap")!;
+    const d = danger({ ...run, revealed: { [trap]: "trap" } });
+    expect(d.continuing_busts_you).toBe(false);
+    expect(d.warning).toContain(`Do not open the ${trap} door`);
+  });
+
+  it("no energy left: tells you to cash out", () => {
+    expect(danger(at({ alarm: 80, energy: 0 })).warning).toMatch(/No scan left: cash out/);
+  });
+
+  it("guard at 1 hp busts unless you hold a key", () => {
+    expect(danger(at({ hp: 1 })).continuing_busts_you).toBe(true);
+    expect(danger(at({ hp: 1 })).warning).toMatch(/guard would bust you/i);
+    expect(danger(at({ hp: 1, key: true })).continuing_busts_you).toBe(false);
+  });
+
+  it("when entering the next floor alone busts you, every door is deadly", () => {
+    const d = danger(at({ alarm: RULES.alarmLimit - RULES.alarmPerFloorEntered }));
+    expect(d.continuing_busts_you).toBe(true);
+    expect(d.warning).toMatch(/every door busts you\. Cash out now/);
+  });
+
+  it("last floor: no next floor (null), no entry alarm, only the trap itself counts", () => {
+    const f = RULES.maxFloors;
+    expect(danger(at({ floor: f, alarm: 74 })).next_floor_alarm).toBeNull();
+    expect(danger(at({ floor: f, alarm: 74 })).continuing_busts_you).toBe(false); // 74 + 25 = 99
+    expect(danger(at({ floor: f, alarm: 75 })).continuing_busts_you).toBe(true);  // 75 + 25 = 100
+  });
+
+  it("one hit away: warns to scan first while you still have energy", () => {
+    expect(danger(at({ hp: 2 })).warning).toMatch(/one hit from busting\. Scan first/);
+    expect(danger(at({ hp: 2, energy: 0 })).warning).toBeNull();
+  });
+
+  it("the flag matches reality: whenever it is false, no unrevealed door busts you", () => {
+    for (let i = 0; i < 300; i++) {
+      let run = newRun({ ...opts, seed: newSeed() });
+      while (run.status === "playing") {
+        const d = danger(run);
+        if (!d.continuing_busts_you)
+          for (const door of DOORS) if (!run.revealed[door])
+            expect(applyMove(run, { move: "open_door", door }).run.status).not.toBe("busted");
+        const moves = legalMoves(run);
+        const pick = Math.random();
+        run = applyMove(run, moves.includes("scan") && pick < 0.3 ? { move: "scan" }
+          : { move: "open_door", door: DOORS[Math.floor(Math.random() * 3)] }).run;
+      }
+      expect(danger(run)).toEqual({ next_floor_alarm: null, continuing_busts_you: false, warning: null });
+    }
   });
 });

@@ -64,6 +64,50 @@ export function legalMoves(run: Run): MoveName[] {
   return moves;
 }
 
+export type Danger = { next_floor_alarm: number | null; continuing_busts_you: boolean; warning: string | null };
+
+/**
+ * Danger read-out for the current floor, from what the player already knows (scan results, key).
+ * continuing_busts_you = some door you have not ruled out would bust you (by alarm or hp) if you open it.
+ * Scanning the deadly door rules it out, so the flag can go back to false after a scan.
+ */
+export function danger(run: Run): Danger {
+  if (run.status !== "playing") return { next_floor_alarm: null, continuing_busts_you: false, warning: null };
+  const limit = RULES.alarmLimit;
+  const last = run.floor === RULES.maxFloors;
+  const entry = last ? 0 : RULES.alarmPerFloorEntered; // alarm added when you step onto the next floor
+  const next_floor_alarm = last ? null : run.alarm + entry;
+  const afterTrap = run.alarm + RULES.alarmPerTrap + entry;
+
+  const cashBusts = !last && run.alarm + entry >= limit;
+  const trapBusts = afterTrap >= limit;
+  const guardBusts = cashBusts || (!run.key && run.hp <= 1);
+  const known = (c: "guard" | "trap") => DOORS.find((d) => run.revealed[d] === c) ?? null;
+  const trapDoor = known("trap"), guardDoor = known("guard");
+  const continuing_busts_you = cashBusts || (trapBusts && !trapDoor) || (guardBusts && !guardDoor);
+  const canScan = legalMoves(run).includes("scan");
+
+  const parts: string[] = [];
+  if (cashBusts) {
+    parts.push(`Entering floor ${run.floor + 1} puts the alarm at ${run.alarm + entry}: every door busts you. Cash out now.`);
+  } else if (continuing_busts_you) {
+    if (trapBusts && !trapDoor) parts.push(`A trap would bust you (alarm ${run.alarm} -> ${afterTrap}).`);
+    if (guardBusts && !guardDoor) parts.push(`A guard would bust you (${run.hp} hp, no key).`);
+    parts.push(canScan ? "Scan to find the deadly door, or cash out." : "No scan left: cash out to keep your loot.");
+  } else {
+    if (trapBusts && trapDoor) parts.push(`Do not open the ${trapDoor} door: that trap would bust you.`);
+    if (guardBusts && guardDoor) parts.push(`Do not open the ${guardDoor} door: that guard would bust you.`);
+    // One hit away: surviving this hazard would leave you a single trap/guard from busting next floor.
+    if (!parts.length && !last && canScan) {
+      const trapClose = !trapDoor && afterTrap + RULES.alarmPerTrap + RULES.alarmPerFloorEntered >= limit;
+      const guardClose = !guardDoor && !run.key && run.hp === 2;
+      if (trapClose || guardClose)
+        parts.push(`Careful: a ${trapClose ? "trap" : "guard"} here would leave you one hit from busting. Scan first.`);
+    }
+  }
+  return { next_floor_alarm, continuing_busts_you, warning: parts.length ? parts.join(" ") : null };
+}
+
 export const movesHash = (moves: string[]) => sha256Hex(moves.join(","));
 
 /** Apply one move. Never throws for bad input: returns the unchanged run plus an error sentence. */
@@ -162,6 +206,7 @@ export function publicState(run: Run, extra: { crowd?: unknown; receipt_tx?: str
     energy: run.energy,
     alarm: run.alarm,
     alarm_limit: RULES.alarmLimit,
+    ...danger(run),
     key: run.key,
     loot: run.loot,
     score: run.score,

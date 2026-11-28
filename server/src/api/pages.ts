@@ -28,7 +28,8 @@ const BASE_CSS = `
   .bar.warn div { background: var(--warn); } .bar.hot div { background: var(--hot); }
   .bar.danger div { background: var(--bust); animation: pulse .8s infinite alternate; }
   @keyframes pulse { from { opacity: 1; } to { opacity: .45; } }
-  .alarm-note { color: var(--bust); font-size: .85em; min-height: 1.1em; margin-top: 4px; }
+  .warning { display: none; margin: 8px 0; padding: 8px 10px; border-radius: 6px; font-weight: bold; background: #2b2410; border: 1px solid var(--warn); color: var(--warn); }
+  .warning.on { display: block; } .warning.bust { background: #2b1414; border-color: var(--bust); color: #f88; }
   .cash { background: #1d2a1d; border: 1px solid #2e4a2e; padding: 8px 10px; border-radius: 6px; margin: 10px 0; font-size: .95em; }
   .cash b { color: #7f7; }
   .doors { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
@@ -67,13 +68,15 @@ const RENDER_JS = `
       ["Energy", "⚡".repeat(Math.max(0, s.energy)) || "0"], ["Loot", "💰 " + s.loot], ["Key", s.key ? "🔑 yes" : "—"], ["Turn", s.turn],
     ].map(([k, v]) => '<div class="stat">' + k + '<b>' + v + '</b></div>').join("");
 
-    // Alarm bar: green, then yellow, orange, and pulsing red when one more trap would bust you.
+    // Alarm bar: green, then yellow, orange, and pulsing red when continuing could bust you.
     const pct = Math.min(100, (100 * s.alarm) / s.alarm_limit);
-    const danger = !s.done && s.alarm + RULES.alarmPerTrap >= s.alarm_limit;
+    const danger = !s.done && s.continuing_busts_you;
     $("alarmBar").className = "bar " + (danger ? "danger" : pct >= 60 ? "hot" : pct >= 35 ? "warn" : "");
     $("alarmBar").firstElementChild.style.width = pct + "%";
-    $("alarmText").textContent = "🚨 Alarm " + s.alarm + " / " + s.alarm_limit;
-    $("alarmNote").textContent = danger ? "One more trap and you're busted." : "";
+    $("alarmText").textContent = "🚨 Alarm " + s.alarm + " / " + s.alarm_limit +
+      (s.next_floor_alarm != null ? "  ·  next floor: " + s.next_floor_alarm : "");
+    $("warning").textContent = s.warning ? "⚠️ " + s.warning : "";
+    $("warning").className = "warning" + (s.warning ? " on" : "") + (danger ? " bust" : "");
 
     // Cash preview: what the cash door pays here, and on the next floor.
     if (s.done) $("cash").style.display = "none";
@@ -121,7 +124,7 @@ ${HOWTO}
   <div class="stats" id="stats"></div>
   <div class="alarm-row"><span id="alarmText"></span></div>
   <div class="bar" id="alarmBar"><div></div></div>
-  <div class="alarm-note" id="alarmNote"></div>
+  <div class="warning" id="warning"></div>
   <div class="cash" id="cash"></div>
   <div class="doors" id="doors"></div>
   <div class="row" id="actions"><button class="act" id="scan">📡 Scan · costs 1 ⚡</button><button class="act" id="cashBtn">🏃 Cash out</button></div>
@@ -206,26 +209,65 @@ document.addEventListener("keydown", (e) => {
 </script></body></html>`;
 }
 
-/** Spectator page for Byte's iframe. Watch-only, no login, no audio; polls even when the tab is hidden. */
+/**
+ * Spectator page for Byte's iframe. Watch-only, no login, no audio; polls even when the tab is hidden.
+ * Layout: Byte's avatar is drawn over the bottom-left 30% of the frame, so that area is left empty.
+ * Game panel = top-left (70% of the height), crowd votes = right column.
+ */
 export function watchPage(runId: string) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>BREACH – watch</title>
-<style>${BASE_CSS}</style></head><body>
-<h1>BREACH <small style="font-size:.5em;opacity:.7">live</small></h1>
-<div id="who"></div>
-<div class="stats" id="stats"></div>
-<div class="alarm-row"><span id="alarmText"></span></div>
-<div class="bar" id="alarmBar"><div></div></div>
-<div class="alarm-note" id="alarmNote"></div>
-<div class="cash" id="cash"></div>
-<div class="doors" id="doors"></div>
-<div class="event" id="event">Loading…</div>
-<div id="crowd"></div>
-<div class="end" id="end" style="display:none"></div>
-<details class="raw"><summary>Full state JSON</summary><pre id="raw"></pre></details>
+<style>${BASE_CSS}
+  html, body { height: 100%; }
+  body { max-width: none; margin: 0; padding: 0; overflow: hidden; font-size: clamp(11px, 1.9vmin, 18px); }
+  .watch { display: grid; grid-template-columns: 62% 38%; height: 100vh; }
+  .main { height: 70vh; overflow: hidden; padding: 1.6vmin 2vmin 0; }      /* top-left only */
+  .avatar-zone { height: 30vh; }                                         /* bottom-left: kept clear */
+  .side { grid-row: 1 / span 2; grid-column: 2; padding: 1.6vmin 2vmin; border-left: 1px solid #2a2a2a; background: #0c0c12; overflow: hidden; }
+  h1 { font-size: 1.6em; margin: 0 0 .2em; } #who { opacity: .75; font-size: .9em; }
+  .stats { grid-template-columns: repeat(6, 1fr); margin: .6em 0; } .stat { padding: .4em; }
+  .doors { margin: .6em 0; } .door { padding: .7em .2em; cursor: default; } .door .icon { font-size: 2em; }
+  .cash, .event, .warning { margin: .4em 0; padding: .45em .7em; }
+  .end { padding: .8em; margin: .5em 0; }
+  .side h2 { margin: 0 0 .5em; font-size: 1.2em; letter-spacing: 1px; }
+  .vote { margin: .7em 0; } .vote .lbl { display: flex; justify-content: space-between; font-size: .95em; margin-bottom: .2em; }
+  .vote .bar { height: 1em; } .vote .bar div { background: #59f; } .vote .bar.t div { background: #fc3; }
+  .legend { opacity: .7; font-size: .85em; margin-top: 1em; line-height: 1.5; }
+</style></head><body>
+<div class="watch">
+  <div class="main">
+    <h1>BREACH <small style="font-size:.5em;opacity:.7">live</small></h1>
+    <div id="who"></div>
+    <div class="stats" id="stats"></div>
+    <div class="alarm-row"><span id="alarmText"></span></div>
+    <div class="bar" id="alarmBar"><div></div></div>
+    <div class="warning" id="warning"></div>
+    <div class="cash" id="cash"></div>
+    <div class="doors" id="doors"></div>
+    <div class="event" id="event">Loading…</div>
+    <div class="end" id="end" style="display:none"></div>
+    <pre id="raw" hidden></pre>
+  </div>
+  <div class="avatar-zone" aria-hidden="true"></div>
+  <aside class="side">
+    <h2>👥 CROWD</h2>
+    <div id="crowd">No votes yet.</div>
+    <div class="legend"><span style="color:#59f">■</span> all votes &nbsp; <span style="color:#fc3">■</span> trusted (usually right)<br>
+    Viewers already played this vault. They may help or lie.</div>
+  </aside>
+</div>
 <script>
 ${RENDER_JS}
 const RUN_ID = ${js(runId)};
+const DOOR_NAMES = ["left", "middle", "right"];
+function crowdHtml(c) {
+  if (!c) return "Votes open only on Byte runs.";
+  const max = Math.max(1, ...DOOR_NAMES.map((d) => c.votes[d]));
+  return '<div style="opacity:.8;margin-bottom:.4em">Floor ' + c.floor + '</div>' + DOOR_NAMES.map((d) =>
+    '<div class="vote"><div class="lbl"><b>' + d + '</b><span>' + c.votes[d] + ' · trusted ' + c.trusted_votes[d] + '</span></div>' +
+    '<div class="bar"><div style="width:' + (100 * c.votes[d] / max) + '%"></div></div>' +
+    '<div class="bar t" style="margin-top:2px"><div style="width:' + (100 * c.trusted_votes[d] / max) + '%"></div></div></div>').join("");
+}
 async function tick() {
   try {
     const r = await fetch("/api/runs/" + encodeURIComponent(RUN_ID));
@@ -234,8 +276,7 @@ async function tick() {
     $("who").textContent = s.player + " · vault " + s.day + " · " + s.mode;
     renderStats(s);
     $("doors").innerHTML = s.doors.map((d) => '<div class="door ' + (d.revealed || "") + '">' + doorHtml(d) + "</div>").join("");
-    $("crowd").textContent = s.crowd ? "Crowd votes (floor " + s.crowd.floor + "): L " + s.crowd.votes.left + " · M " + s.crowd.votes.middle + " · R " + s.crowd.votes.right +
-      "   trusted: L " + s.crowd.trusted_votes.left + " · M " + s.crowd.trusted_votes.middle + " · R " + s.crowd.trusted_votes.right : "";
+    $("crowd").innerHTML = crowdHtml(s.crowd);
     $("end").style.display = s.done ? "" : "none";
     if (s.done) { $("end").className = "end " + s.status; $("end").textContent = s.status.toUpperCase().replace("_", " ") + " · score " + s.score; }
   } catch (e) { /* network blip: keep polling */ }
@@ -243,4 +284,17 @@ async function tick() {
 tick();
 setInterval(tick, 2000); // never paused on document.hidden (Byte spec)
 </script></body></html>`;
+}
+
+/** Small landing page for GET / (200, not a redirect). */
+export function homePage() {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>BREACH – a daily heist</title>
+<style>${BASE_CSS} .links a { display: inline-block; margin: 6px 10px 6px 0; color: #7cf; } p { line-height: 1.5; }</style></head><body>
+<h1>BREACH</h1>
+<p>A daily heist. One vault a day: 10 floors, 3 doors each. Every player faces the same vault, fixed before anyone plays.
+Open one door per floor, dodge guards and traps, and decide when to cash out.</p>
+<p><a class="act primary" href="/play" style="text-decoration:none;display:inline-block;padding:10px 16px;border-radius:6px;background:#2d5;color:#041;font-weight:bold">▶ Play today's vault</a></p>
+<div class="links"><a href="/api/days/today">Today's vault (seed hash)</a><a href="/health">Health</a><a href="https://github.com/ayrus-creator/breach">Source on GitHub</a></div>
+</body></html>`;
 }

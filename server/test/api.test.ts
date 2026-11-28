@@ -185,6 +185,28 @@ describe("crowd votes (Byte runs)", () => {
 });
 
 describe("pages", () => {
+  it("GET / is a 200 landing page (no redirect) linking to /play", async () => {
+    const res = await fetch(`${base}/`, { redirect: "manual" });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/^text\/html/);
+    expect(await res.text()).toContain('href="/play"');
+  });
+
+  it("play and watch pages show the server's warning", async () => {
+    for (const path of ["/play", "/watch/x"]) {
+      const html = await (await fetch(base + path)).text();
+      expect(html).toContain('id="warning"');
+      expect(html).toContain("s.warning");
+    }
+  });
+
+  it("watch page keeps the bottom-left clear for Byte's avatar and puts the crowd on the right", async () => {
+    const html = await (await fetch(`${base}/watch/x`)).text();
+    expect(html).toMatch(/\.main \{[^}]*height: 70vh/);
+    expect(html).toContain('class="avatar-zone"');
+    expect(html).toMatch(/<aside class="side">[\s\S]*id="crowd"/);
+  });
+
   it("watch page: text/html with the Byte frame-ancestors CSP header (GET)", async () => {
     const s = await startRun("byte");
     const res = await fetch(`${base}/watch/${s.run_id}`);
@@ -230,15 +252,19 @@ describe("Byte manifest (BREACH.md)", () => {
     for (const [k, path] of Object.entries(api.start.save)) vars[k] = started[path as string];
     expect(vars.breachRun).toBeTruthy();
     expect(vars.playToken).toBeTruthy();
+    let turn = started.turn; // Byte copies the current turn from the state into every action
     const call = async (name: string, params: Record<string, string> = {}) => {
       const a = api.actions.find((x: any) => x.name === name);
-      const v = { ...vars, ...params };
+      expect(a.params.turn.required).toBe(true);
+      const v = { ...vars, turn: String(turn), ...params };
       const res = await fetch(base + fill(a.path, v), {
         method: a.method,
         headers: { "Content-Type": "application/json", [api.auth.header]: fill(api.auth.value, v) },
         body: JSON.stringify(fill(a.body, v)),
       });
-      return res.json();
+      const s = await res.json();
+      turn = s.turn;
+      return s;
     };
     expect((await call("scan")).error).toBeNull();
     expect((await call("open_door", { door: "left" })).error).toBeNull();
