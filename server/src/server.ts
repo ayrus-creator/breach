@@ -9,7 +9,13 @@ import { BreachChain } from "./chain/solana.js";
 const port = Number(process.env.PORT ?? 3000);
 const hostname = process.env.HOST ?? "0.0.0.0";
 const { store, kind } = await pickStore();
-const chain = await BreachChain.fromEnv();
+// Only write on-chain with a persistent store: an in-memory seed is lost on restart, so a day sealed
+// with it could never be revealed (and it would block the real seed for that day forever).
+let chain = await BreachChain.fromEnv();
+if (chain && kind !== "supabase" && process.env.BREACH_ALLOW_MEMORY_CHAIN !== "1") {
+  console.warn("Solana: BREACH_AUTHORITY_KEY is set but the store is in-memory, so on-chain writes are OFF. Set the Supabase env vars.");
+  chain = null;
+}
 const app = createApp({ store, storeKind: kind, chain });
 
 serve({ fetch: app.fetch, port, hostname }, (info) => {
