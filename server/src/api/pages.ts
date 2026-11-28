@@ -7,13 +7,6 @@ import { SCENE_JS } from "./scene.js";
 const js = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
 
 const R = RULES;
-const PAGE_RULES = {
-  cashPerFloor: R.cashPerFloor,
-  bonusFloorsFrom: R.bonusFloorsFrom,
-  bonusMultiplier: R.bonusMultiplier,
-  alarmPerTrap: R.alarmPerTrap,
-  alarmPerFloorEntered: R.alarmPerFloorEntered,
-};
 
 const BASE_CSS = `
   :root { color-scheme: dark; --ok: #3c6; --warn: #fc3; --hot: #f80; --bust: #e33; }
@@ -57,49 +50,6 @@ const BASE_CSS = `
   details.raw { margin-top: 12px; }
 `;
 
-const RENDER_JS = `
-  const $ = (id) => document.getElementById(id);
-  const RULES = ${js(PAGE_RULES)};
-  const ICON = { cash: "💰", key: "🔑", guard: "👮", trap: "🚨", scan: "📡", cash_out: "🏃" };
-  const cashAt = (floor) => RULES.cashPerFloor * floor * (floor >= RULES.bonusFloorsFrom ? RULES.bonusMultiplier : 1);
-
-  function renderStats(s) {
-    $("stats").innerHTML = [
-      ["Floor", s.floor + " / " + s.max_floors], ["HP", "❤️".repeat(Math.max(0, s.hp)) + "🖤".repeat(Math.max(0, s.max_hp - s.hp))],
-      ["Energy", "⚡".repeat(Math.max(0, s.energy)) || "0"], ["Loot", "💰 " + s.loot], ["Key", s.key ? "🔑 yes" : "—"], ["Turn", s.turn],
-    ].map(([k, v]) => '<div class="stat">' + k + '<b>' + v + '</b></div>').join("");
-
-    // Alarm bar: green, then yellow, orange, and pulsing red when continuing could bust you.
-    const pct = Math.min(100, (100 * s.alarm) / s.alarm_limit);
-    const danger = !s.done && s.continuing_busts_you;
-    $("alarmBar").className = "bar " + (danger ? "danger" : pct >= 60 ? "hot" : pct >= 35 ? "warn" : "");
-    $("alarmBar").firstElementChild.style.width = pct + "%";
-    $("alarmText").textContent = "🚨 Alarm " + s.alarm + " / " + s.alarm_limit +
-      (s.next_floor_alarm != null ? "  ·  next floor: " + s.next_floor_alarm : "");
-    $("warning").textContent = s.warning ? "⚠️ " + s.warning : "";
-    $("warning").className = "warning" + (s.warning ? " on" : "") + (danger ? " bust" : "");
-
-    // Cash preview: what the cash door pays here, and on the next floor.
-    if (s.done) $("cash").style.display = "none";
-    else {
-      $("cash").style.display = "";
-      const next = s.floor < s.max_floors
-        ? "Next floor: <b>+" + cashAt(s.floor + 1) + "</b>" + (s.floor + 1 >= RULES.bonusFloorsFrom ? " (×" + RULES.bonusMultiplier + " floor)" : "")
-        : "Clear this floor to escape with loot ×1.5";
-      $("cash").innerHTML = "💰 Cash door here: <b>+" + cashAt(s.floor) + "</b> · " + next;
-    }
-
-    const e = s.last_event;
-    $("event").textContent = e ? (ICON[e.found] || "") + " Floor " + e.floor + ": " + e.effect : "🚪 You are at the vault entrance. Pick a door.";
-    $("raw").textContent = JSON.stringify(s, null, 2);
-  }
-  function doorHtml(d) {
-    const icon = d.revealed ? ICON[d.revealed] : "🚪";
-    const hint = d.revealed ? d.revealed + "!" : "";
-    return '<span class="icon">' + icon + '</span>' + d.door + '<span class="hint">' + hint + '</span>';
-  }
-`;
-
 const HOWTO = `
 <details class="howto" id="howto" open>
   <summary>How to play</summary>
@@ -112,62 +62,91 @@ const HOWTO = `
   </ul>
 </details>`;
 
+/**
+ * Human player page: the same pixel scene as /watch on top (click a door to open it), pixel-styled controls below.
+ * Text that matters on a phone (warning, last event) is repeated in HTML under the scene, where it stays readable.
+ */
 export function playPage() {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>BREACH – play</title>
-<style>${BASE_CSS}</style></head><body>
-<h1>BREACH</h1>
-${HOWTO}
-<div class="row" id="startRow"><input id="name" placeholder="your name" maxlength="32" style="padding:8px">
-<button class="act primary" id="start">Start run</button></div>
-<div style="opacity:.6;font-size:.85em;margin-top:6px">Keys: 1 / 2 / 3 = doors, f = scan, c = cash out, Enter = play again</div>
-<div id="game" style="display:none">
-  <div class="stats" id="stats"></div>
-  <div class="alarm-row"><span id="alarmText"></span></div>
-  <div class="bar" id="alarmBar"><div></div></div>
-  <div class="warning" id="warning"></div>
-  <div class="cash" id="cash"></div>
-  <div class="doors" id="doors"></div>
-  <div class="row" id="actions"><button class="act" id="scan">📡 Scan · costs 1 ⚡</button><button class="act" id="cashBtn">🏃 Cash out</button></div>
-  <div class="event" id="event"></div>
-  <div class="error" id="err"></div>
-  <div class="end" id="end" style="display:none"></div>
+<style>${BASE_CSS}
+  ${STAGE_CSS}
+  body { max-width: 1100px; padding: 10px; background: #05071a; color: #e8e6ff;
+    font-family: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace; }
+  .stage { width: 100%; border: 3px solid #8a6a3a; box-shadow: 0 0 0 3px #1c1430, 0 8px 30px #0008; }
+  .stage canvas { cursor: pointer; }
+  .controls { margin-top: 12px; }
+  .px { font: inherit; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; color: #fff; cursor: pointer;
+    border: 0; padding: 12px 14px; background: #3a2a5e; box-shadow: inset -3px -3px 0 #24183e, inset 3px 3px 0 #5a4a8a, 0 0 0 3px #120c22; }
+  .px:active:not(:disabled) { transform: translateY(2px); }
+  .px:disabled { opacity: .4; cursor: default; }
+  .px.gold { background: #c98a2b; color: #2a1404; box-shadow: inset -3px -3px 0 #8a5a1a, inset 3px 3px 0 #ffd76a, 0 0 0 3px #120c22; }
+  .px.wood { background: #8a5a2b; box-shadow: inset -3px -3px 0 #5a3a1a, inset 3px 3px 0 #b07a44, 0 0 0 3px #120c22; }
+  .px.green { background: #2f7a45; box-shadow: inset -3px -3px 0 #1d4f2c, inset 3px 3px 0 #5ad16a, 0 0 0 3px #120c22; }
+  .doors3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .doors3 .px { padding: 18px 6px; font-size: 1.05em; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+  .row .px { flex: 1; }
+  input.name { font: inherit; padding: 11px; background: #120c22; color: #fff; border: 3px solid #5a4a8a; flex: 1; min-width: 140px; }
+  .warning { border-radius: 0; text-transform: uppercase; } .event { border-radius: 0; background: #14112a; border: 2px solid #2c2550; }
+  .end { border-radius: 0; background: #1c1430; } .howto { border-radius: 0; background: #0f0c22; }
+  @media (max-width: 600px) { .wide { display: none; } .px { padding: 12px 6px; letter-spacing: 0; } }
+  .hint { opacity: .6; font-size: .85em; margin-top: 6px; }
+</style></head><body>
+<div class="stage"><canvas id="scene" width="640" height="360" aria-label="BREACH: the dragon's tower"></canvas></div>
+<div class="controls">
+  <div class="row" id="startRow"><input class="name" id="name" placeholder="your name" maxlength="32">
+    <button class="px gold" id="start">▶ Start run</button></div>
+  <div id="game" style="display:none">
+    <div class="warning" id="warning"></div>
+    <div class="doors3" id="doors">
+      <button class="px wood" data-door="left">1 · Left<span class="wide"> door</span></button>
+      <button class="px wood" data-door="middle">2 · Middle<span class="wide"> door</span></button>
+      <button class="px wood" data-door="right">3 · Right<span class="wide"> door</span></button>
+    </div>
+    <div class="row" id="actions"><button class="px" id="scan">Scan · costs 1 ⚡</button><button class="px green" id="cashBtn">Cash out</button></div>
+    <div class="event" id="event"></div>
+    <div class="error" id="err"></div>
+    <div class="end" id="end" style="display:none"></div>
+  </div>
+  <div class="hint">Tap a door in the tower or use the buttons. Keys: 1 / 2 / 3 = doors, f = scan, c = cash out, Enter = play again</div>
+  ${HOWTO}
   <details class="raw"><summary>Full state JSON</summary><pre id="raw"></pre></details>
 </div>
 <script>
-${RENDER_JS}
+${SCENE_JS}
+const $ = (id) => document.getElementById(id);
 let run = null, token = null, busy = false;
+const scene = BreachScene.create($("scene"), { side: "keys", idle: "ENTER YOUR NAME AND PRESS START", onDoor: (d) => move({ move: "open_door", door: d }) });
 const END = {
-  escaped: { icon: "🏆", title: "ESCAPED!", line: (s) => "You cleared all " + s.max_floors + " floors. Loot " + s.loot + " × 1.5" },
-  cashed_out: { icon: "🏃", title: "CASHED OUT", line: (s) => "You walked out on floor " + s.floor + " with your loot." },
-  busted: { icon: "🚔", title: "BUSTED", line: (s) => (s.hp <= 0 ? "The guards got you" : "The alarm went off") + " on floor " + s.floor + ". All loot lost." },
+  escaped: { title: "ESCAPED!", line: (s) => "You cleared all " + s.max_floors + " floors. Loot ×1.5." },
+  cashed_out: { title: "CASHED OUT", line: (s) => "You walked out on floor " + s.floor + " with your loot." },
+  busted: { title: "BUSTED", line: (s) => (s.hp <= 0 ? "The guards got you" : "The dragon woke up") + " on floor " + s.floor + ". All loot lost." },
 };
 function render(s) {
   run = s;
+  scene.update(s);
   $("game").style.display = "";
   $("startRow").style.display = "none";
-  renderStats(s);
-  $("doors").innerHTML = "";
-  for (const d of s.doors) {
-    const b = document.createElement("button");
-    b.className = "door " + (d.revealed || "");
-    b.innerHTML = doorHtml(d);
-    b.disabled = s.done;
-    b.onclick = () => move({ move: "open_door", door: d.door });
-    $("doors").appendChild(b);
-  }
+  const danger = !s.done && s.continuing_busts_you;
+  $("warning").textContent = s.warning ? "⚠ " + s.warning : "";
+  $("warning").className = "warning" + (s.warning ? " on" : "") + (danger ? " bust" : "");
+  const e = s.last_event;
+  $("event").textContent = e ? "Floor " + e.floor + ": " + e.effect : "You are at the vault entrance. Pick a door.";
+  $("err").textContent = s.error || "";
+  for (const b of document.querySelectorAll("#doors button")) b.disabled = s.done;
   $("scan").disabled = !s.legal_moves.includes("scan");
   $("cashBtn").disabled = !s.legal_moves.includes("cash_out");
-  $("actions").style.display = s.done ? "none" : "";
-  $("doors").style.display = s.done ? "none" : "";
-  $("err").textContent = s.error || "";
+  $("doors").style.display = $("actions").style.display = s.done ? "none" : "";
+  $("raw").textContent = JSON.stringify(s, null, 2);
   if (s.done) {
-    const e = END[s.status];
+    const x = END[s.status];
     $("end").className = "end " + s.status;
-    $("end").innerHTML = '<div class="big">' + e.icon + '</div><h2>' + e.title + '</h2><div class="score">Score ' + s.score + '</div>' +
-      '<div class="line"></div><div class="line">Floors cleared: ' + s.result.floors_cleared + ' / ' + s.max_floors + '</div>' +
-      '<button class="act primary" id="again">Play again</button>';
-    $("end").querySelector(".line").textContent = e.line(s);
+    $("end").innerHTML = '<h2></h2><div class="score">Score ' + s.score + '</div><div class="line"></div>' +
+      '<div class="line">Floors cleared: ' + s.result.floors_cleared + ' / ' + s.max_floors + '</div>' +
+      '<button class="px gold" id="again">Play again</button>';
+    $("end").querySelector("h2").textContent = x.title;
+    $("end").querySelector(".line").textContent = x.line(s);
     $("end").style.display = "";
     $("again").onclick = startRun;
     $("again").focus();
@@ -196,6 +175,7 @@ async function startRun() {
     render(s);
   } finally { busy = false; }
 }
+for (const b of document.querySelectorAll("#doors button")) b.onclick = () => move({ move: "open_door", door: b.dataset.door });
 $("scan").onclick = () => move({ move: "scan" });
 $("cashBtn").onclick = () => move({ move: "cash_out" });
 $("start").onclick = startRun;

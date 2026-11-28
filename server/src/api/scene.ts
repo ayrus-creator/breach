@@ -723,7 +723,11 @@ window.BreachScene = (function () {
       hud(t);
       sidePanel(t);
       endBanner(t);
-      if (!st) text("LOADING...", 306 - textW("LOADING...") / 2, 200, "#ffffff", 1, "#000");
+      if (!st) {
+        const msg = opts.idle || "LOADING...";
+        panel(306 - textW(msg) / 2 - 8, 192, textW(msg) + 16, 19, "rgba(14,12,34,0.9)", "#8a6a3a");
+        text(msg, 306 - textW(msg) / 2, 198, Math.floor(now() * 2) % 2 ? "#ffd76a" : "#ffffff", 1, "#000");
+      }
       requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);
