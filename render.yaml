@@ -18,3 +18,6 @@ services:
         sync: false
       - key: SUPABASE_SERVICE_KEY
         sync: false
+      # Devnet-only keypair (JSON array) that signs commit_day / record_run. Never a real wallet.
+      - key: BREACH_AUTHORITY_KEY
+        sync: false
