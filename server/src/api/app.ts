@@ -8,7 +8,15 @@ import { newSeed, seedHash, sha256Hex } from "../engine/layout.js";
 import { RULES, DOORS, type Door } from "../engine/rules.js";
 import type { DayRecord, Store } from "../store/store.js";
 import type { ChainRun } from "../chain/solana.js";
-import { homePage, playPage, watchPage } from "./pages.js";
+import { homePage, playPage, votePage, watchPage } from "./pages.js";
+
+/** https://host as the visitor sees it (Render terminates TLS and forwards http). */
+export function publicOrigin(req: Request) {
+  const u = new URL(req.url);
+  const proto = req.headers.get("x-forwarded-proto")?.split(",")[0].trim() || u.protocol.replace(":", "");
+  const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || u.host;
+  return `${proto}://${host}`;
+}
 
 export type AppOptions = {
   store: Store;
@@ -217,9 +225,10 @@ export function createApp(opts: AppOptions) {
 
   // Pages. Plain HTML, served as text/html.
   app.get("/play", (c) => c.html(playPage()));
+  app.get("/vote/:id", (c) => c.html(votePage(c.req.param("id"))));
   app.get("/watch/:id", (c) => {
     c.header("Content-Security-Policy", WATCH_CSP);
-    return c.html(watchPage(c.req.param("id")));
+    return c.html(watchPage(c.req.param("id"), `${publicOrigin(c.req.raw)}/vote/${encodeURIComponent(c.req.param("id"))}`));
   });
 
   return app;

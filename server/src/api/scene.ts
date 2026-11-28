@@ -658,6 +658,17 @@ window.BreachScene = (function () {
           R(x + 50, 146, 6, 4, "#ffd23f"); text("TRUSTED", x + 60, 144, "#ffe9a0");
           text("THEY PLAYED THIS VAULT.", x + 8, 158, "#7f88b8"); text("THEY MAY HELP OR LIE.", x + 8, 168, "#7f88b8");
         }
+        if (opts.qr && !(s && s.done)) {
+          // Scan-to-vote QR, drawn module by module (2 px each) on a white quiet zone.
+          const q = opts.qr, n = q.length, m = 2, qs = n * m + 8, qx = x, qy = 190;
+          panel(qx, qy, w, qs + 6, "rgba(14,12,34,0.88)", "#8a6a3a");
+          R(qx + 3, qy + 3, qs, qs, "#ffffff");
+          X.fillStyle = "#0b0f26";
+          for (let r = 0; r < n; r++) for (let col = 0; col < n; col++) if (q[r][col] === "1") X.fillRect(qx + 7 + col * m, qy + 7 + r * m, m, m);
+          const tx = qx + qs + 9;
+          text("SCAN TO", tx, qy + 10, "#ffd76a", 1, "#000"); text("VOTE!", tx, qy + 20, "#ffd76a", 1, "#000");
+          text("HELP BYTE", tx, qy + 38, "#b8c0ff"); text("OR LIE", tx, qy + 48, "#b8c0ff"); text("TO IT.", tx, qy + 58, "#b8c0ff");
+        }
       } else if (opts.side === "keys") {
         panel(x, 8, w, 66, "rgba(14,12,34,0.88)", "#8a6a3a");
         text("YOUR MOVES", x + 8, 14, "#ffd76a", 1, "#000");

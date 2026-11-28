@@ -336,3 +336,17 @@ describe("replay endpoint", () => {
     expect([again.score, again.status]).toEqual([end.score, end.status]);
   });
 });
+
+describe("vote page + QR", () => {
+  it("watch page carries a QR for the https vote link; /vote serves a phone page", async () => {
+    const app = createApp({ store: new MemoryStore() });
+    const html = await (await app.request("http://internal:10000/watch/abc123", { headers: { "x-forwarded-proto": "https", host: "breach.example.com" } })).text();
+    const { qrRows } = await import("../src/api/pages.js");
+    expect(html).toContain(JSON.stringify(qrRows("https://breach.example.com/vote/abc123")));
+    const vote = await app.request("/vote/abc123");
+    expect(vote.headers.get("content-type")).toMatch(/^text\/html/);
+    const v = await vote.text();
+    expect(v).toContain('data-door="left"');
+    expect(v).toContain("/votes");
+  });
+});

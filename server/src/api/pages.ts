@@ -2,6 +2,15 @@
 // Rule numbers come from rules.ts, so the how-to box and cash preview never drift from the engine.
 import { RULES } from "../engine/rules.js";
 import { SCENE_JS } from "./scene.js";
+import QRCode from "qrcode";
+
+/** QR code as rows of "1"/"0" so the scene can draw it as real pixels. */
+export function qrRows(text: string): string[] {
+  const q = QRCode.create(text, { errorCorrectionLevel: "M" });
+  const n = q.modules.size, rows: string[] = [];
+  for (let y = 0; y < n; y++) { let r = ""; for (let x = 0; x < n; x++) r += q.modules.get(y, x) ? "1" : "0"; rows.push(r); }
+  return rows;
+}
 
 /** Safe way to drop a value into an inline <script>. */
 const js = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
@@ -76,13 +85,7 @@ export function playPage() {
   .stage { width: 100%; border: 3px solid #8a6a3a; box-shadow: 0 0 0 3px #1c1430, 0 8px 30px #0008; }
   .stage canvas { cursor: pointer; }
   .controls { margin-top: 12px; }
-  .px { font: inherit; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; color: #fff; cursor: pointer;
-    border: 0; padding: 12px 14px; background: #3a2a5e; box-shadow: inset -3px -3px 0 #24183e, inset 3px 3px 0 #5a4a8a, 0 0 0 3px #120c22; }
-  .px:active:not(:disabled) { transform: translateY(2px); }
-  .px:disabled { opacity: .4; cursor: default; }
-  .px.gold { background: #c98a2b; color: #2a1404; box-shadow: inset -3px -3px 0 #8a5a1a, inset 3px 3px 0 #ffd76a, 0 0 0 3px #120c22; }
-  .px.wood { background: #8a5a2b; box-shadow: inset -3px -3px 0 #5a3a1a, inset 3px 3px 0 #b07a44, 0 0 0 3px #120c22; }
-  .px.green { background: #2f7a45; box-shadow: inset -3px -3px 0 #1d4f2c, inset 3px 3px 0 #5ad16a, 0 0 0 3px #120c22; }
+  ${PX_CSS}
   .doors3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
   .doors3 .px { padding: 18px 6px; font-size: 1.05em; }
   .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
@@ -190,6 +193,17 @@ document.addEventListener("keydown", (e) => {
 </script></body></html>`;
 }
 
+/** Chunky pixel buttons shared by /play and /vote. */
+const PX_CSS = `
+  .px { font: inherit; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; color: #fff; cursor: pointer;
+    border: 0; padding: 12px 14px; background: #3a2a5e; box-shadow: inset -3px -3px 0 #24183e, inset 3px 3px 0 #5a4a8a, 0 0 0 3px #120c22; }
+  .px:active:not(:disabled) { transform: translateY(2px); }
+  .px:disabled { opacity: .4; cursor: default; }
+  .px.gold { background: #c98a2b; color: #2a1404; box-shadow: inset -3px -3px 0 #8a5a1a, inset 3px 3px 0 #ffd76a, 0 0 0 3px #120c22; }
+  .px.wood { background: #8a5a2b; box-shadow: inset -3px -3px 0 #5a3a1a, inset 3px 3px 0 #b07a44, 0 0 0 3px #120c22; }
+  .px.green { background: #2f7a45; box-shadow: inset -3px -3px 0 #1d4f2c, inset 3px 3px 0 #5ad16a, 0 0 0 3px #120c22; }
+`;
+
 /** Full-frame 16:9 stage that holds the pixel canvas, letterboxed to fit any window. */
 const STAGE_CSS = `
   .stage { position: relative; width: min(100vw, calc(100vh * 16 / 9)); aspect-ratio: 16 / 9; margin: 0 auto; background: #090d2a; }
@@ -203,7 +217,7 @@ const STAGE_CSS = `
  * scene only draws background there (AVATAR_ZONE); the HUD is top-left and the crowd votes are on the right.
  * The hidden #warning / #crowd text mirrors the canvas for screen readers.
  */
-export function watchPage(runId: string) {
+export function watchPage(runId: string, voteUrl?: string) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>BREACH – watch</title>
 <style>
@@ -219,7 +233,7 @@ export function watchPage(runId: string) {
 ${SCENE_JS}
 const RUN_ID = ${js(runId)};
 const $ = (id) => document.getElementById(id);
-const scene = BreachScene.create($("scene"), { side: "crowd", live: true });
+const scene = BreachScene.create($("scene"), { side: "crowd", live: true, qr: ${js(voteUrl ? qrRows(voteUrl) : null)} });
 async function tick() {
   try {
     const r = await fetch("/api/runs/" + encodeURIComponent(RUN_ID));
@@ -234,6 +248,77 @@ async function tick() {
 }
 tick();
 setInterval(tick, 1000); // every second; never paused on document.hidden (Byte spec)
+</script></body></html>`;
+}
+
+/**
+ * Phone page that viewers reach by scanning the QR on the watch page: pick the door Byte should open
+ * (or mislead it). Votes are structured (left/middle/right), never free text. Polls every 2s.
+ */
+export function votePage(runId: string) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>BREACH – vote</title>
+<style>${BASE_CSS}
+  ${PX_CSS}
+  body { background: #090d2a; color: #e8e6ff; font-family: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace; max-width: 480px; }
+  h1 { color: #ffd76a; letter-spacing: 3px; text-shadow: 3px 3px 0 #3a1a08; margin-bottom: 0; }
+  .sub { opacity: .8; margin-bottom: 14px; }
+  .card { background: #14112a; border: 3px solid #8a6a3a; padding: 12px; margin: 12px 0; }
+  input.name { font: inherit; width: 100%; padding: 11px; background: #120c22; color: #fff; border: 3px solid #5a4a8a; }
+  .doors { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .doors .px { padding: 26px 4px; font-size: 1.05em; width: 100%; }
+  .doors .px.mine { background: #c98a2b; color: #2a1404; box-shadow: inset -3px -3px 0 #8a5a1a, inset 3px 3px 0 #ffd76a, 0 0 0 3px #fff; }
+  .count { text-align: center; margin-top: 6px; font-size: .9em; opacity: .85; }
+  .msg { min-height: 1.4em; margin-top: 8px; color: #a8f0a0; } .msg.err { color: #ff8a9a; }
+  .note { opacity: .65; font-size: .85em; line-height: 1.5; }
+</style></head><body>
+<h1>BREACH</h1>
+<div class="sub">Byte is breaking into today's vault. You've seen these doors: help it, or lie.</div>
+<div class="card"><label>Your name<br><input class="name" id="name" maxlength="32" placeholder="your name"></label></div>
+<div class="card">
+  <div id="status">Loading…</div>
+  <div class="doors" style="margin-top:10px">
+    <div><button class="px wood" data-door="left">Left</button><div class="count" id="c-left"></div></div>
+    <div><button class="px wood" data-door="middle">Middle</button><div class="count" id="c-middle"></div></div>
+    <div><button class="px wood" data-door="right">Right</button><div class="count" id="c-right"></div></div>
+  </div>
+  <div class="msg" id="msg"></div>
+</div>
+<p class="note">One vote per floor; tap again to change it. Viewers who are usually right count as <b style="color:#ffd23f">trusted</b>, and Byte weighs them more.</p>
+<script>
+const RUN_ID = ${js(runId)};
+const $ = (id) => document.getElementById(id);
+$("name").value = localStorage.getItem("breach-voter") || "";
+$("name").oninput = () => localStorage.setItem("breach-voter", $("name").value);
+let st = null, mine = {};
+function paint() {
+  if (!st) return;
+  const c = st.crowd;
+  if (st.error && !st.floor) { $("status").textContent = st.error; return; }
+  $("status").innerHTML = st.done ? "The run is over: <b>" + st.status.replace("_", " ") + "</b>, score " + st.score + "."
+    : "Byte is on <b>floor " + st.floor + " / " + st.max_floors + "</b> · alarm " + st.alarm + " · " + st.hp + " hp. Which door should it open?";
+  for (const b of document.querySelectorAll("[data-door]")) {
+    const d = b.dataset.door;
+    b.disabled = st.done || st.mode !== "byte";
+    b.classList.toggle("mine", mine[st.floor] === d);
+    $("c-" + d).textContent = c ? c.votes[d] + " votes · " + c.trusted_votes[d] + " trusted" : "";
+  }
+}
+async function tick() {
+  try { const r = await fetch("/api/runs/" + encodeURIComponent(RUN_ID)); st = await r.json(); if (!r.ok) st = { error: st.error || "Run not found." }; paint(); } catch (e) {}
+}
+for (const b of document.querySelectorAll("[data-door]")) b.onclick = async () => {
+  const voter = $("name").value.trim();
+  if (!voter) { $("msg").className = "msg err"; $("msg").textContent = "Type your name first."; $("name").focus(); return; }
+  const r = await fetch("/api/runs/" + encodeURIComponent(RUN_ID) + "/votes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ voter, door: b.dataset.door }) });
+  const out = await r.json();
+  if (!r.ok) { $("msg").className = "msg err"; $("msg").textContent = out.error || "Vote failed."; return; }
+  mine[st.floor] = b.dataset.door;
+  $("msg").className = "msg"; $("msg").textContent = "Voted " + b.dataset.door + " for floor " + st.floor + ".";
+  if (out.crowd && st) st.crowd = out.crowd;
+  paint();
+};
+tick(); setInterval(tick, 2000);
 </script></body></html>`;
 }
 
