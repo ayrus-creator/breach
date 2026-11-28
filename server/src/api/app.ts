@@ -1,0 +1,158 @@
+// BREACH HTTP API (BREACH_DESIGN.md "HTTP API"). Built on Hono so the same app runs on Node locally
+// and on Vercel later. All storage goes through the Store interface.
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import { randomBytes } from "node:crypto";
+import { newRun, applyMove, publicState, type Move, type Run } from "../engine/engine.js";
+import { newSeed, seedHash, sha256Hex } from "../engine/layout.js";
+import { RULES, DOORS, type Door } from "../engine/rules.js";
+import type { Store } from "../store/store.js";
+import { playPage, watchPage } from "./pages.js";
+
+export type AppOptions = {
+  store: Store;
+  /** Today's vault number. Default: UTC date as YYYYMMDD. Tests override it. */
+  today?: () => number;
+  /** Seed maker for new days. Tests override it for repeatable vaults. */
+  makeSeed?: (day: number) => string;
+};
+
+export const utcDay = (d = new Date()) =>
+  d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
+
+/** The CSP header Byte needs to embed the watch page in its iframe. */
+export const WATCH_CSP = "frame-ancestors https://app.bytearena.fun";
+
+const MOVE_ALIASES: Record<string, string> = { cashout: "cash_out", open: "open_door" };
+const isDoor = (d: unknown): d is Door => typeof d === "string" && (DOORS as readonly string[]).includes(d);
+const cleanName = (s: unknown) =>
+  typeof s === "string" ? s.replace(/[^\p{L}\p{N} _.\-]/gu, "").trim().slice(0, 32) : "";
+
+export function createApp(opts: AppOptions) {
+  const { store } = opts;
+  const today = opts.today ?? (() => utcDay());
+  const makeSeed = opts.makeSeed ?? (() => newSeed());
+  const app = new Hono();
+
+  // CORS on the JSON API so the watch page (inside Byte's iframe) and phones can call it.
+  app.use("/api/*", cors({ origin: "*", allowHeaders: ["Content-Type", "Authorization"], allowMethods: ["GET", "POST", "OPTIONS"] }));
+
+  const getDay = (day: number) =>
+    store.getOrCreateDay(day, () => {
+      const seed = makeSeed(day);
+      return { day, seed, seed_hash: seedHash(seed), revealed: false };
+    });
+
+  /** Crowd block for Byte runs: vote counts for the current floor, split into all vs trusted voters. */
+  async function crowdFor(run: Run) {
+    if (run.mode !== "byte") return null;
+    const votes = await store.getVotes(run.run_id, run.floor);
+    const stats = await store.getVoterStats([...votes.keys()]);
+    const zero = () => ({ left: 0, middle: 0, right: 0 });
+    const all = zero(), trusted = zero();
+    for (const [voter, door] of votes) {
+      all[door]++;
+      const s = stats.get(voter)!;
+      if (s.total >= RULES.crowd.trustedMinVotes && s.right / s.total >= RULES.crowd.trustedAccuracy) trusted[door]++;
+    }
+    return { floor: run.floor, votes: all, trusted_votes: trusted };
+  }
+
+  const stateJson = async (run: Run, error: string | null = null) =>
+    publicState(run, { crowd: await crowdFor(run), error });
+
+  const loadRun = async (id: string) => store.getRun(id);
+
+  app.get("/", (c) => c.redirect("/play"));
+  app.get("/health", (c) => c.json({ ok: true }));
+
+  app.get("/api/days/today", async (c) => {
+    const d = await getDay(today());
+    return c.json({ day: d.day, seed_hash: d.seed_hash, revealed: d.revealed, seed: d.revealed ? d.seed : null });
+  });
+
+  // Start a run: one call returns the full state plus the play token.
+  app.post("/api/runs", async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const mode = body.mode === "byte" ? "byte" : "human";
+    const player = cleanName(body.player) || (mode === "byte" ? "Byte" : "anon");
+    const day = await getDay(today());
+    const run_id = randomBytes(6).toString("hex");
+    const play_token = randomBytes(24).toString("hex");
+    const run = newRun({ run_id, player, mode, day: day.day, seed: day.seed });
+    await store.createRun({ run, token_hash: sha256Hex(play_token) });
+    return c.json({ ...(await stateJson(run)), play_token }, 201);
+  });
+
+  // Read state. No side effects; finished runs keep answering with the final state.
+  app.get("/api/runs/:id", async (c) => {
+    const rec = await loadRun(c.req.param("id"));
+    if (!rec) return c.json({ error: "No run with that id." }, 404);
+    return c.json(await stateJson(rec.run));
+  });
+
+  // Make a move. Game-rule problems (stale turn, illegal move, run over) come back as 200 + state + `error`
+  // sentence, so an agent always gets the full state to recover from. Auth/format problems are 4xx.
+  app.post("/api/runs/:id/moves", async (c) => {
+    const rec = await loadRun(c.req.param("id"));
+    if (!rec) return c.json({ error: "No run with that id." }, 404);
+    const token = (c.req.header("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+    if (!token || sha256Hex(token) !== rec.token_hash)
+      return c.json({ ...(await stateJson(rec.run, "Missing or wrong play token (Authorization: Bearer <play_token>).")) }, 401);
+
+    const body = await c.req.json().catch(() => null);
+    if (!body || typeof body !== "object") return c.json(await stateJson(rec.run, "Body must be JSON like {\"move\":\"open_door\",\"door\":\"left\",\"turn\":0}."), 400);
+    const name = MOVE_ALIASES[body.move] ?? body.move;
+    let move: Move;
+    if (name === "open_door") {
+      if (!isDoor(body.door)) return c.json(await stateJson(rec.run, `open_door needs "door": one of ${DOORS.join(", ")}.`));
+      move = { move: "open_door", door: body.door };
+    } else move = { move: name } as Move;
+
+    // `turn` is optional (Byte can't template it from state), but if sent it must match: stale moves are rejected.
+    const turn = body.turn === undefined || body.turn === null || body.turn === "" ? undefined : Number(body.turn);
+    if (turn !== undefined && !Number.isInteger(turn)) return c.json(await stateJson(rec.run, "turn must be an integer."));
+
+    const before = rec.run;
+    const res = applyMove(before, move, turn);
+    if (res.error) return c.json(await stateJson(before, res.error));
+
+    if (!(await store.saveRun(res.run, before.turn))) {
+      const fresh = (await loadRun(before.run_id))!;
+      return c.json(await stateJson(fresh.run, "Another move landed first. Read the state and try again."));
+    }
+
+    // Judge crowd votes for the floor that was just resolved: a vote is "right" if that door was safe.
+    if (before.mode === "byte" && move.move === "open_door") {
+      const votes = await store.getVotes(before.run_id, before.floor);
+      const doors = before.layout[before.floor - 1].doors;
+      const results = new Map<string, boolean>();
+      for (const [voter, door] of votes) results.set(voter, doors[door] === "cash" || doors[door] === "key");
+      if (results.size) await store.addVoterResults(results);
+    }
+    return c.json(await stateJson(res.run));
+  });
+
+  // Viewer vote (Byte runs only). Votes change what Byte knows, never what is behind the doors.
+  app.post("/api/runs/:id/votes", async (c) => {
+    const rec = await loadRun(c.req.param("id"));
+    if (!rec) return c.json({ error: "No run with that id." }, 404);
+    const body = await c.req.json().catch(() => ({}));
+    const voter = cleanName(body.voter);
+    if (rec.run.mode !== "byte") return c.json({ error: "Votes are only open on Byte runs." }, 400);
+    if (rec.run.status !== "playing") return c.json({ error: "The run is over." }, 400);
+    if (!voter) return c.json({ error: "voter is required (1-32 letters/numbers)." }, 400);
+    if (!isDoor(body.door)) return c.json({ error: `door must be one of ${DOORS.join(", ")}.` }, 400);
+    await store.putVote(rec.run.run_id, rec.run.floor, voter, body.door);
+    return c.json({ ok: true, crowd: await crowdFor(rec.run) });
+  });
+
+  // Pages. Plain HTML, served as text/html.
+  app.get("/play", (c) => c.html(playPage()));
+  app.get("/watch/:id", (c) => {
+    c.header("Content-Security-Policy", WATCH_CSP);
+    return c.html(watchPage(c.req.param("id")));
+  });
+
+  return app;
+}

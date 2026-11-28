@@ -5,7 +5,10 @@
   "scripts": {
     "test": "vitest run",
     "sim": "tsx src/sim/sim.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "play": "tsx src/play.ts",
+    "dev": "tsx src/server.ts",
+    "start": "tsx src/server.ts"
   },
   "keywords": [],
   "type": "module",
@@ -17,5 +20,9 @@
   },
   "engines": {
     "node": ">=22"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "hono": "^4.13.23"
   }
 }

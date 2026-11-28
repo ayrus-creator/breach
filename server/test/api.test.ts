@@ -1,0 +1,246 @@
+// API tests over real HTTP: start the server on a random port, then bots play full runs with fetch.
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { serve, type ServerType } from "@hono/node-server";
+import type { AddressInfo } from "node:net";
+import { createApp, WATCH_CSP } from "../src/api/app.js";
+import { MemoryStore } from "../src/store/memory.js";
+import { BOTS } from "../src/sim/bots.js";
+import { replay } from "../src/engine/engine.js";
+import { floorLayout } from "../src/engine/layout.js";
+
+const SEED = "cd".repeat(32);
+const DAY = 20261128;
+let server: ServerType;
+let base: string;
+
+beforeAll(async () => {
+  const app = createApp({ store: new MemoryStore(), today: () => DAY, makeSeed: () => SEED });
+  await new Promise<void>((resolve) => {
+    server = serve({ fetch: app.fetch, port: 0 }, () => resolve());
+  });
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(() => new Promise<void>((r) => server.close(() => r())));
+
+const post = (path: string, body: unknown, token?: string) =>
+  fetch(base + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body),
+  });
+const startRun = async (mode: "human" | "byte" = "human", player = "bot") => {
+  const res = await post("/api/runs", { player, mode });
+  expect(res.status).toBe(201);
+  return res.json();
+};
+
+/** Seeded PRNG so bot runs are repeatable. */
+const rng = (a: number) => () => {
+  a = (a + 0x6d2b79f5) | 0;
+  let t = Math.imul(a ^ (a >>> 15), 1 | a);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
+describe("bots play full runs over HTTP", () => {
+  for (const name of Object.keys(BOTS) as (keyof typeof BOTS)[]) {
+    it(`${name} bot: every response is full state, run ends, final state is sticky and replayable`, async () => {
+      const rand = rng(7);
+      for (let game = 0; game < 5; game++) {
+        const start = await startRun("human", name);
+        const token = start.play_token;
+        let s = start;
+        let calls = 1;
+        while (!s.done) {
+          const move = BOTS[name](s, rand);
+          const res = await post(`/api/runs/${s.run_id}/moves`, { ...move, turn: s.turn }, token);
+          expect(res.status).toBe(200);
+          const text = await res.text();
+          expect(text.length).toBeLessThan(64 * 1024); // Byte response limit
+          s = JSON.parse(text);
+          expect(s.error).toBeNull();
+          // full state keys on every response
+          for (const k of ["run_id", "status", "done", "turn", "floor", "hp", "energy", "alarm", "loot", "score", "doors", "legal_moves", "last_event", "result"])
+            expect(s).toHaveProperty(k);
+          expect(text).not.toContain(SEED);
+          calls += 2; // Byte does ~2 calls per move (action + state read)
+        }
+        expect(calls).toBeLessThan(400);
+        expect(["escaped", "busted", "cashed_out"]).toContain(s.status);
+        expect(s.result).toMatchObject({ outcome: s.status, score: s.score });
+
+        // Sticky end: GET keeps answering with the final state; further moves are refused in words.
+        const again = await (await fetch(`${base}/api/runs/${s.run_id}`)).json();
+        expect(again).toEqual(s);
+        const late = await (await post(`/api/runs/${s.run_id}/moves`, { move: "cash_out" }, token)).json();
+        expect(late.error).toMatch(/run is over/);
+        expect(late.status).toBe(s.status);
+
+        // Score can be recomputed from the seed (what anyone can do after reveal).
+        expect(s.result.moves_hash).toMatch(/^[0-9a-f]{64}$/);
+      }
+    });
+  }
+});
+
+describe("API rules", () => {
+  it("GET state has no side effects", async () => {
+    const s = await startRun();
+    const a = await (await fetch(`${base}/api/runs/${s.run_id}`)).json();
+    const b = await (await fetch(`${base}/api/runs/${s.run_id}`)).json();
+    expect(a).toEqual(b);
+    expect(a.turn).toBe(0);
+    expect(a).not.toHaveProperty("play_token");
+  });
+
+  it("rejects stale turns in words, and accepts moves without a turn", async () => {
+    const s = await startRun();
+    const t = s.play_token;
+    const first = await (await post(`/api/runs/${s.run_id}/moves`, { move: "open_door", door: "left", turn: 0 }, t)).json();
+    expect(first.turn).toBe(1);
+    const dup = await (await post(`/api/runs/${s.run_id}/moves`, { move: "open_door", door: "left", turn: 0 }, t)).json();
+    expect(dup.error).toMatch(/Stale move/);
+    expect(dup.turn).toBe(1); // state unchanged
+    const noTurn = await (await post(`/api/runs/${s.run_id}/moves`, { move: "open_door", door: "middle" }, t)).json();
+    expect(noTurn.error).toBeNull();
+    expect(noTurn.turn).toBe(2);
+  });
+
+  it("needs the play token", async () => {
+    const s = await startRun();
+    expect((await post(`/api/runs/${s.run_id}/moves`, { move: "scan" })).status).toBe(401);
+    expect((await post(`/api/runs/${s.run_id}/moves`, { move: "scan" }, "wrong")).status).toBe(401);
+  });
+
+  it("explains bad moves and returns the state", async () => {
+    const s = await startRun();
+    const t = s.play_token;
+    const bad = await (await post(`/api/runs/${s.run_id}/moves`, { move: "dance" }, t)).json();
+    expect(bad.error).toMatch(/Illegal move/);
+    const noDoor = await (await post(`/api/runs/${s.run_id}/moves`, { move: "open_door", door: "up" }, t)).json();
+    expect(noDoor.error).toMatch(/door/);
+    expect(noDoor.turn).toBe(0);
+  });
+
+  it("unknown run is 404", async () => {
+    expect((await fetch(`${base}/api/runs/nope`)).status).toBe(404);
+  });
+
+  it("everyone plays the same vault today, and the API run replays to the same result", async () => {
+    const layout1 = floorLayout(SEED, 1).doors;
+    const cashDoor = (["left", "middle", "right"] as const).find((d) => layout1[d] === "cash" || layout1[d] === "key")!;
+    const a = await startRun();
+    const b = await startRun();
+    const ra = await (await post(`/api/runs/${a.run_id}/moves`, { move: "open_door", door: cashDoor }, a.play_token)).json();
+    const rb = await (await post(`/api/runs/${b.run_id}/moves`, { move: "open_door", door: cashDoor }, b.play_token)).json();
+    expect(ra.last_event.found).toBe(layout1[cashDoor]);
+    expect(rb.last_event.found).toBe(layout1[cashDoor]);
+    const done = await (await post(`/api/runs/${a.run_id}/moves`, { move: "cash_out" }, a.play_token)).json();
+    const re = replay({ run_id: a.run_id, player: "bot", mode: "human", day: DAY, seed: SEED }, [`open_door:${cashDoor}`, "cash_out"]);
+    expect(done.score).toBe(re.score);
+  });
+
+  it("today's day exposes the seed hash but not the seed", async () => {
+    const d = await (await fetch(`${base}/api/days/today`)).json();
+    expect(d).toMatchObject({ day: DAY, revealed: false, seed: null });
+    expect(d.seed_hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("CORS header on the API", async () => {
+    const res = await fetch(`${base}/api/days/today`, { headers: { Origin: "https://app.bytearena.fun" } });
+    expect(res.headers.get("access-control-allow-origin")).toBe("*");
+  });
+});
+
+describe("crowd votes (Byte runs)", () => {
+  it("counts votes for the current floor and marks accurate voters as trusted", async () => {
+    // Train a voter: 3 right votes on 3 floors of one Byte run.
+    const s = await startRun("byte", "Byte");
+    expect(s.crowd).toEqual({ floor: 1, votes: { left: 0, middle: 0, right: 0 }, trusted_votes: { left: 0, middle: 0, right: 0 } });
+    let st = s;
+    for (let f = 1; f <= 3; f++) {
+      const doors = floorLayout(SEED, f).doors;
+      const safe = (["left", "middle", "right"] as const).find((d) => doors[d] === "cash" || doors[d] === "key")!;
+      const v = await (await post(`/api/runs/${s.run_id}/votes`, { voter: "honest", door: safe })).json();
+      expect(v.ok).toBe(true);
+      await post(`/api/runs/${s.run_id}/votes`, { voter: "liar", door: (["left", "middle", "right"] as const).find((d) => doors[d] === "trap") });
+      st = await (await post(`/api/runs/${s.run_id}/moves`, { move: "open_door", door: safe, turn: st.turn }, s.play_token)).json();
+      expect(st.error).toBeNull();
+    }
+    // Floor 4: both vote; only the honest voter is trusted.
+    await post(`/api/runs/${s.run_id}/votes`, { voter: "honest", door: "left" });
+    await post(`/api/runs/${s.run_id}/votes`, { voter: "liar", door: "right" });
+    const now = await (await fetch(`${base}/api/runs/${s.run_id}`)).json();
+    expect(now.crowd.floor).toBe(4);
+    expect(now.crowd.votes).toEqual({ left: 1, middle: 0, right: 1 });
+    expect(now.crowd.trusted_votes).toEqual({ left: 1, middle: 0, right: 0 });
+  });
+
+  it("human runs have no crowd and refuse votes", async () => {
+    const s = await startRun("human");
+    expect(s.crowd).toBeNull();
+    expect((await post(`/api/runs/${s.run_id}/votes`, { voter: "x", door: "left" })).status).toBe(400);
+  });
+});
+
+describe("pages", () => {
+  it("watch page: text/html with the Byte frame-ancestors CSP header (GET)", async () => {
+    const s = await startRun("byte");
+    const res = await fetch(`${base}/watch/${s.run_id}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/^text\/html/);
+    expect(res.headers.get("content-security-policy")).toBe(WATCH_CSP);
+    const html = await res.text();
+    expect(html).toContain(JSON.stringify(s.run_id));
+    expect(html).not.toMatch(/if\s*\(\s*!?document\.hidden|visibilitychange/);
+  });
+
+  it("watch page escapes the run id", async () => {
+    const html = await (await fetch(`${base}/watch/${encodeURIComponent("</script><b>")}`)).text();
+    expect(html).not.toContain("</script><b>");
+  });
+
+  it("play page is served as html", async () => {
+    const res = await fetch(`${base}/play`);
+    expect(res.headers.get("content-type")).toMatch(/^text\/html/);
+    expect(await res.text()).toContain("BREACH");
+  });
+});
+
+describe("Byte manifest (BREACH.md)", () => {
+  it("parses, and every action works against the real API", async () => {
+    const { readFileSync } = await import("node:fs");
+    const md = readFileSync(new URL("../../BREACH.md", import.meta.url), "utf8");
+    const json = JSON.parse(md.split("```json")[1].split("```")[0]);
+    const api = json.api;
+    const fill = (v: any, vars: Record<string, string>): any =>
+      typeof v === "string" ? v.replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k]) : Array.isArray(v) ? v.map((x) => fill(x, vars)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, vars)])) : v;
+
+    // Play it the way Byte would: start, save, then only manifest actions.
+    const startRes = await post(api.start.path, fill(api.start.body, { callsign: "Byte" }));
+    const started = await startRes.json();
+    const vars: Record<string, string> = {};
+    for (const [k, path] of Object.entries(api.start.save)) vars[k] = started[path as string];
+    expect(vars.breachRun).toBeTruthy();
+    expect(vars.playToken).toBeTruthy();
+    const call = async (name: string, params: Record<string, string> = {}) => {
+      const a = api.actions.find((x: any) => x.name === name);
+      const v = { ...vars, ...params };
+      const res = await fetch(base + fill(a.path, v), {
+        method: a.method,
+        headers: { "Content-Type": "application/json", [api.auth.header]: fill(api.auth.value, v) },
+        body: JSON.stringify(fill(a.body, v)),
+      });
+      return res.json();
+    };
+    expect((await call("scan")).error).toBeNull();
+    expect((await call("open_door", { door: "left" })).error).toBeNull();
+    const end = await call("cash_out");
+    expect(api.finish.equals).toContain(end.status);
+    expect(typeof end[api.result.score.path]).toBe("number");
+    const state = await (await fetch(base + fill(api.state.path, vars))).json();
+    expect(state).toEqual(end);
+    expect(api.watchUrl).toContain("/watch/{{breachRun}}");
+    expect(api.result.score.label.length).toBeLessThanOrEqual(12);
+  });
+});

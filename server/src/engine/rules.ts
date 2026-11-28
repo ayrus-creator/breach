@@ -12,6 +12,10 @@ export const RULES = {
   bonusMultiplier: 2,
   scanCost: 1,
   escapeMultiplier: 1.5,
+  crowd: {
+    trustedAccuracy: 0.6, // voters right >= 60% of the time count as "trusted"
+    trustedMinVotes: 3, // ...once they have at least this many judged votes
+  },
 } as const;
 
 export const DOORS = ["left", "middle", "right"] as const;
