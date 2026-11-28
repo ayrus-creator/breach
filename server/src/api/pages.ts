@@ -1,4 +1,4 @@
-// Plain HTML pages. Styling is still basic (the neon look is build step 4).
+// HTML pages. /watch and /play draw the pixel-art city + tower from scene.ts; the rest is plain HTML.
 // Rule numbers come from rules.ts, so the how-to box and cash preview never drift from the engine.
 import { RULES } from "../engine/rules.js";
 import { SCENE_JS } from "./scene.js";
@@ -71,88 +71,116 @@ const HOWTO = `
   </ul>
 </details>`;
 
+/** Explorer cluster for receipt links, from the same RPC setting the chain writer uses. */
+const cluster = () => (process.env.SOLANA_RPC_URL ?? "").includes("mainnet") ? "mainnet-beta" : "devnet";
+
 /**
- * Human player page: the same pixel scene as /watch on top (click a door to open it), pixel-styled controls below.
- * Text that matters on a phone (warning, last event) is repeated in HTML under the scene, where it stays readable.
+ * Human player page: the same city + tower as /watch, plus a big close-up of the current floor where you click
+ * a door. Side by side on a wide screen, stacked on a phone. First visit shows a 3-step how-to. A run starts on its own.
  */
 export function playPage() {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>BREACH – play</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>BREACH – Phantom vs Argent Tower</title>
 <style>${BASE_CSS}
-  ${STAGE_CSS}
-  body { max-width: 1100px; padding: 10px; background: #05071a; color: #e8e6ff;
-    font-family: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace; }
-  .stage { width: 100%; border: 3px solid #8a6a3a; box-shadow: 0 0 0 3px #1c1430, 0 8px 30px #0008; }
-  .stage canvas { cursor: pointer; }
-  .controls { margin-top: 12px; }
   ${PX_CSS}
-  .doors3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-  .doors3 .px { padding: 18px 6px; font-size: 1.05em; }
-  .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
-  .row .px { flex: 1; }
-  input.name { font: inherit; padding: 11px; background: #120c22; color: #fff; border: 3px solid #5a4a8a; flex: 1; min-width: 140px; }
-  .warning { border-radius: 0; text-transform: uppercase; } .event { border-radius: 0; background: #14112a; border: 2px solid #2c2550; }
-  .end { border-radius: 0; background: #1c1430; } .howto { border-radius: 0; background: #0f0c22; }
-  @media (max-width: 600px) { .wide { display: none; } .px { padding: 12px 6px; letter-spacing: 0; } }
-  .hint { opacity: .6; font-size: .85em; margin-top: 6px; }
+  body { max-width: 1280px; padding: 8px; background: #05061a; color: #e8e6ff;
+    font-family: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace; }
+  canvas { display: block; width: 100%; image-rendering: pixelated; image-rendering: crisp-edges; }
+  .grid { display: grid; grid-template-columns: 1fr 34%; gap: 10px; align-items: start; }
+  .stage { position: relative; border: 2px solid #3ff0ff; box-shadow: 0 0 18px #3ff0ff44, 0 0 0 2px #ff2d5555; }
+  .close { border: 2px solid #ff2d55; box-shadow: 0 0 18px #ff2d5544; }
+  .close canvas { cursor: pointer; }
+  #receipt { position: absolute; display: none; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } .close { order: -1; } }
+  .doors3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+  .doors3 .px { padding: 14px 4px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; } .row .px { flex: 1; }
+  .px { background: #1a1f4a; box-shadow: inset -3px -3px 0 #0e1230, inset 3px 3px 0 #3a4488, 0 0 0 2px #3ff0ff66; }
+  .px.gold { background: #c99a1b; color: #201400; box-shadow: inset -3px -3px 0 #8a6a10, inset 3px 3px 0 #ffe066, 0 0 0 2px #120c22; }
+  .px.red { background: #a01838; box-shadow: inset -3px -3px 0 #600a20, inset 3px 3px 0 #ff5a7a, 0 0 0 2px #120c22; }
+  .warning { border-radius: 0; text-transform: uppercase; font-size: .9em; }
+  .event { border-radius: 0; background: #0d1030; border: 2px solid #2a3166; font-size: .9em; }
+  .end { border-radius: 0; background: #0d1030; } .end a { color: #3ff0ff; }
+  input.name { font: inherit; padding: 10px; background: #0d1030; color: #fff; border: 2px solid #3a4488; flex: 1; min-width: 120px; }
+  .hint { opacity: .6; font-size: .8em; margin-top: 6px; }
+  #howto { position: fixed; inset: 0; background: #05061ae0; display: none; align-items: center; justify-content: center; z-index: 9; padding: 14px; }
+  #howto.on { display: flex; }
+  #howto .box { background: #0d1030; border: 2px solid #3ff0ff; box-shadow: 0 0 30px #3ff0ff55; max-width: 520px; padding: 18px; }
+  #howto h2 { margin: 0 0 10px; color: #3ff0ff; letter-spacing: 2px; font-size: 1.1em; }
+  #howto ol { padding-left: 22px; margin: 0 0 12px; line-height: 1.5; } #howto li { margin: 8px 0; }
+  #howto .k { color: #ffd23f; font-weight: bold; } #howto .small { opacity: .7; font-size: .85em; line-height: 1.5; }
 </style></head><body>
-<div class="stage"><canvas id="scene" width="640" height="360" aria-label="BREACH: the dragon's tower"></canvas></div>
-<div class="controls">
-  <div class="row" id="startRow"><input class="name" id="name" placeholder="your name" maxlength="32">
-    <button class="px gold" id="start">▶ Start run</button></div>
-  <div id="game" style="display:none">
-    <div class="warning" id="warning"></div>
-    <div class="doors3" id="doors">
-      <button class="px wood" data-door="left">1 · Left<span class="wide"> door</span></button>
-      <button class="px wood" data-door="middle">2 · Middle<span class="wide"> door</span></button>
-      <button class="px wood" data-door="right">3 · Right<span class="wide"> door</span></button>
+<div class="grid">
+  <div class="stage" id="stage"><canvas id="scene" width="640" height="360" aria-label="BREACH: the Phantom climbs Argent Tower"></canvas><a id="receipt" target="_blank" rel="noopener" aria-label="Run receipt on Solana explorer"></a></div>
+  <div>
+    <div class="close"><canvas id="closeup" width="204" height="152" aria-label="Close-up of the current floor: click a door"></canvas></div>
+    <div id="game" style="display:none">
+      <div class="doors3" id="doors">
+        <button class="px" data-door="left">1 · Left</button>
+        <button class="px" data-door="middle">2 · Mid</button>
+        <button class="px" data-door="right">3 · Right</button>
+      </div>
+      <div class="row" id="actions"><button class="px" id="scan">F · Scan · costs 1 ⚡</button><button class="px gold" id="cashBtn">C · Cash out</button></div>
+      <div class="warning" id="warning"></div>
+      <div class="event" id="event"></div>
+      <div class="error" id="err"></div>
+      <div class="end" id="end" style="display:none"></div>
     </div>
-    <div class="row" id="actions"><button class="px" id="scan">Scan · costs 1 ⚡</button><button class="px green" id="cashBtn">Cash out</button></div>
-    <div class="event" id="event"></div>
-    <div class="error" id="err"></div>
-    <div class="end" id="end" style="display:none"></div>
+    <div class="hint">Tap a door in the close-up. Keys: 1 / 2 / 3 doors · F scan · C cash out · Enter play again · <a href="#" id="help" style="color:#3ff0ff">how to play</a></div>
   </div>
-  <div class="hint">Tap a door in the tower or use the buttons. Keys: 1 / 2 / 3 = doors, f = scan, c = cash out, Enter = play again</div>
-  ${HOWTO}
-  <details class="raw"><summary>Full state JSON</summary><pre id="raw"></pre></details>
 </div>
+<div id="howto"><div class="box">
+  <h2>HOW TO ROB ARGENT TOWER</h2>
+  <ol>
+    <li><span class="k">Pick a door.</span> Every floor has 3: one has credit chips (sometimes a keycard), one a guard, one a laser trap.</li>
+    <li><span class="k">See what's behind it.</span> Chips = loot. Guard = −1 ❤ (a keycard gets you past). Lasers = +${R.alarmPerTrap} alarm, and each new floor adds +${R.alarmPerFloorEntered} alarm. Stuck? Scan (⚡) marks one danger door.</li>
+    <li><span class="k">Go deeper or cash out.</span> Higher floors pay more. Busted at 0 ❤ or ${R.alarmLimit} alarm = lose it all. Clear floor ${R.maxFloors} for loot ×${R.escapeMultiplier}.</li>
+  </ol>
+  <div class="small">Everyone gets the same tower today: it was sealed on Solana before the first door opened, and your finished run gets a receipt on-chain.</div>
+  <div class="row"><input class="name" id="name" placeholder="your name (optional)" maxlength="32"><button class="px gold" id="go">Got it ▶</button></div>
+</div></div>
+<details class="raw"><summary>Full state JSON</summary><pre id="raw"></pre></details>
 <script>
 ${SCENE_JS}
 const $ = (id) => document.getElementById(id);
+const CLUSTER = ${js(cluster())};
 let run = null, token = null, busy = false;
-const scene = BreachScene.create($("scene"), { side: "keys", idle: "ENTER YOUR NAME AND PRESS START", onDoor: (d) => move({ move: "open_door", door: d }) });
+const scene = BreachScene.create($("scene"), { side: "keys", closeup: $("closeup"), link: $("receipt"), cluster: CLUSTER,
+  idle: "STARTING YOUR HEIST...", onDoor: (d) => move({ move: "open_door", door: d }) });
 const END = {
-  escaped: { title: "ESCAPED!", line: (s) => "You cleared all " + s.max_floors + " floors. Loot ×1.5." },
-  cashed_out: { title: "CASHED OUT", line: (s) => "You walked out on floor " + s.floor + " with your loot." },
-  busted: { title: "BUSTED", line: (s) => (s.hp <= 0 ? "The guards got you" : "The dragon woke up") + " on floor " + s.floor + ". All loot lost." },
+  escaped: { title: "ESCAPED!", line: (s) => "You cleared all " + s.max_floors + " floors and jumped onto a hover-car. Loot ×${R.escapeMultiplier}." },
+  cashed_out: { title: "CASHED OUT", line: (s) => "You slipped out on floor " + s.floor + " with your loot." },
+  busted: { title: "BUSTED", line: (s) => (s.hp <= 0 ? "Security took you down" : "The alarm locked the tower") + " on floor " + s.floor + ". All loot lost." },
 };
 function render(s) {
+  if (!s || !Array.isArray(s.doors)) { $("err").textContent = (s && s.error) || "Something went wrong."; return; }
   run = s;
   scene.update(s);
   $("game").style.display = "";
-  $("startRow").style.display = "none";
   const danger = !s.done && s.continuing_busts_you;
   $("warning").textContent = s.warning ? "⚠ " + s.warning : "";
   $("warning").className = "warning" + (s.warning ? " on" : "") + (danger ? " bust" : "");
   const e = s.last_event;
-  $("event").textContent = e ? "Floor " + e.floor + ": " + e.effect : "You are at the vault entrance. Pick a door.";
+  $("event").textContent = e ? "Floor " + e.floor + ": " + e.effect : "You're in the lobby of Argent Tower. Pick a door.";
   $("err").textContent = s.error || "";
-  for (const b of document.querySelectorAll("#doors button")) b.disabled = s.done;
   $("scan").disabled = !s.legal_moves.includes("scan");
   $("cashBtn").disabled = !s.legal_moves.includes("cash_out");
   $("doors").style.display = $("actions").style.display = s.done ? "none" : "";
   $("raw").textContent = JSON.stringify(s, null, 2);
   if (s.done) {
     const x = END[s.status];
+    const tx = s.result && s.result.receipt_tx;
     $("end").className = "end " + s.status;
     $("end").innerHTML = '<h2></h2><div class="score">Score ' + s.score + '</div><div class="line"></div>' +
       '<div class="line">Floors cleared: ' + s.result.floors_cleared + ' / ' + s.max_floors + '</div>' +
-      '<button class="px gold" id="again">Play again</button>';
+      (tx ? '<div class="line"><a target="_blank" rel="noopener" id="rcpt">Receipt on Solana ↗</a></div>' : '<div class="line" style="opacity:.6">Writing your receipt to Solana…</div>') +
+      '<div class="row"><input class="name" id="name2" placeholder="your name" maxlength="32"><button class="px gold" id="again">Play again</button></div>';
     $("end").querySelector("h2").textContent = x.title;
     $("end").querySelector(".line").textContent = x.line(s);
+    if (tx) $("rcpt").href = "https://explorer.solana.com/tx/" + encodeURIComponent(tx) + "?cluster=" + CLUSTER;
+    $("name2").value = localStorage.getItem("breach-player") || "";
     $("end").style.display = "";
     $("again").onclick = startRun;
-    $("again").focus();
   } else $("end").style.display = "none";
 }
 async function move(m) {
@@ -164,32 +192,54 @@ async function move(m) {
       body: JSON.stringify({ ...m, turn: run.turn }),
     });
     render(await r.json());
-  } finally { busy = false; }
+  } catch (e) { $("err").textContent = "Network hiccup, try again."; } finally { busy = false; }
 }
 async function startRun() {
   if (busy) return;
   busy = true;
+  const n2 = $("name2");
+  if (n2 && n2.value.trim()) localStorage.setItem("breach-player", n2.value.trim());
   try {
     const r = await fetch("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ player: $("name").value, mode: "human" }) });
+      body: JSON.stringify({ player: localStorage.getItem("breach-player") || "anon", mode: "human" }) });
     const s = await r.json();
     token = s.play_token; delete s.play_token;
-    $("howto").open = false;
     render(s);
-  } finally { busy = false; }
+  } catch (e) { $("err").textContent = "Could not start a run. Retrying…"; setTimeout(() => { busy = false; startRun(); }, 2000); return; }
+  finally { busy = false; }
 }
+// Poll every second (never paused when hidden): picks up the Solana receipt after a run ends.
+setInterval(async () => {
+  if (!run || busy) return;
+  if (run.done && run.result && run.result.receipt_tx) return;
+  try {
+    const r = await fetch("/api/runs/" + run.run_id);
+    const s = await r.json();
+    if (!busy && r.ok && s.run_id === run.run_id && s.turn >= run.turn && (s.turn > run.turn || (s.result && s.result.receipt_tx) !== (run.result && run.result.receipt_tx))) render(s);
+  } catch (e) {}
+}, 1000);
 for (const b of document.querySelectorAll("#doors button")) b.onclick = () => move({ move: "open_door", door: b.dataset.door });
 $("scan").onclick = () => move({ move: "scan" });
 $("cashBtn").onclick = () => move({ move: "cash_out" });
-$("start").onclick = startRun;
+function closeHowto() {
+  const n = $("name").value.trim();
+  if (n) localStorage.setItem("breach-player", n);
+  localStorage.setItem("breach-howto", "1");
+  $("howto").classList.remove("on");
+}
+$("go").onclick = closeHowto;
+$("help").onclick = (e) => { e.preventDefault(); $("name").value = localStorage.getItem("breach-player") || ""; $("howto").classList.add("on"); };
+if (!localStorage.getItem("breach-howto")) $("howto").classList.add("on");
 document.addEventListener("keydown", (e) => {
-  if (e.target.tagName === "INPUT") { if (e.key === "Enter") startRun(); return; }
+  if ($("howto").classList.contains("on")) { if (e.key === "Enter" || e.key === "Escape") closeHowto(); return; }
+  if (e.target.tagName === "INPUT") { if (e.key === "Enter" && run && run.done) startRun(); return; }
   if (run && run.done && e.key === "Enter") { e.preventDefault(); startRun(); return; }
   const k = { "1": "left", "2": "middle", "3": "right" }[e.key];
   if (k) move({ move: "open_door", door: k });
-  if (e.key === "f") move({ move: "scan" });
-  if (e.key === "c") move({ move: "cash_out" });
+  if (e.key === "f" || e.key === "F") move({ move: "scan" });
+  if (e.key === "c" || e.key === "C") move({ move: "cash_out" });
 });
+startRun(); // starts on its own
 </script></body></html>`;
 }
 
@@ -214,7 +264,7 @@ const STAGE_CSS = `
 /**
  * Spectator page for Byte's iframe. Watch-only, no login, no audio; polls every second, even when the tab is hidden.
  * The whole frame is one pixel-art canvas (scene.ts). Byte's avatar covers the bottom-left 30% x 30%, so the
- * scene only draws background there (AVATAR_ZONE); the HUD is top-left and the crowd votes are on the right.
+ * scene only draws background there (AVATAR_ZONE); the floor close-up is top-left, crowd/QR/HUD on the right.
  * The hidden #warning / #crowd text mirrors the canvas for screen readers.
  */
 export function watchPage(runId: string, voteUrl?: string) {
@@ -226,14 +276,15 @@ export function watchPage(runId: string, voteUrl?: string) {
   ${STAGE_CSS}
 </style></head><body>
 <div class="stage" id="stage">
-  <canvas id="scene" width="640" height="360" aria-label="BREACH live: the thief climbs the dragon's tower"></canvas>
+  <canvas id="scene" width="640" height="360" aria-label="BREACH live: the Phantom robs Argent Tower"></canvas>
+  <a id="receipt" target="_blank" rel="noopener" style="position:absolute;display:none" aria-label="Run receipt on Solana explorer"></a>
   <div class="sr" aria-live="polite"><span id="status">Loading…</span> <span id="warning"></span> <span id="crowd"></span></div>
 </div>
 <script>
 ${SCENE_JS}
 const RUN_ID = ${js(runId)};
 const $ = (id) => document.getElementById(id);
-const scene = BreachScene.create($("scene"), { side: "crowd", live: true, qr: ${js(voteUrl ? qrRows(voteUrl) : null)} });
+const scene = BreachScene.create($("scene"), { side: "crowd", live: true, link: $("receipt"), cluster: ${js(cluster())}, qr: ${js(voteUrl ? qrRows(voteUrl) : null)} });
 async function tick() {
   try {
     const r = await fetch("/api/runs/" + encodeURIComponent(RUN_ID));
