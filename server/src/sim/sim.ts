@@ -20,6 +20,8 @@ export function simulate(botName: keyof typeof BOTS, n: number, rngSeed = 42) {
   const counts = { escaped: 0, busted: 0, cashed_out: 0, playing: 0 };
   let totalScore = 0;
   let totalMoves = 0;
+  let reached7 = 0;
+  let totalFloor = 0;
   for (let i = 0; i < n; i++) {
     let run = newRun({ run_id: `sim${i}`, player: botName, mode: "human", day: 0, seed: newSeed() });
     while (run.status === "playing") {
@@ -28,6 +30,8 @@ export function simulate(botName: keyof typeof BOTS, n: number, rngSeed = 42) {
       run = res.run;
     }
     counts[run.status]++;
+    if (run.floor >= 7) reached7++;
+    totalFloor += run.floor;
     totalScore += run.score;
     totalMoves += run.moves.length;
   }
@@ -37,6 +41,8 @@ export function simulate(botName: keyof typeof BOTS, n: number, rngSeed = 42) {
     escaped: pct(counts.escaped),
     busted: pct(counts.busted),
     cashed_out: pct(counts.cashed_out),
+    reach_f7: pct(reached7),
+    avg_floor: +(totalFloor / n).toFixed(1),
     avg_score: Math.round(totalScore / n),
     avg_moves: +(totalMoves / n).toFixed(1),
   };

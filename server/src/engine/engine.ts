@@ -101,7 +101,9 @@ export function applyMove(run: Run, move: Move, expectedTurn?: number): { run: R
       const mult = r.floor >= RULES.bonusFloorsFrom ? RULES.bonusMultiplier : 1;
       const gain = RULES.cashPerFloor * r.floor * mult;
       r.loot += gain;
-      effect = `Cash! +${gain} loot.`;
+      const relief = Math.min(r.alarm, RULES.alarmReliefPerCash);
+      r.alarm -= relief;
+      effect = `Cash! +${gain} loot.` + (relief ? ` Alarm -${relief}.` : "");
     } else if (found === "key") {
       r.key = true;
       effect = "Found a key. The next guard is bypassed.";

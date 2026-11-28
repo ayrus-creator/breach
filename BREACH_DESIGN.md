@@ -14,7 +14,7 @@ vote to help or sabotage it. After the day, the seed is revealed and every score
       never free text in the state.
 
 ## Rules (all numbers live in one rules file)
-- Run: 10 floors. Start: hp 4, energy 4, loot 0, alarm 0, key false. (tuned 28 Nov from hp 3 / energy 3 / trap +40: careful bot escaped only ~5%; now ~35%, random bot ~14%)
+- Run: 10 floors. Start: hp 4, energy 5, loot 0, alarm 0, key false. (tuned 28 Nov from hp 3 / energy 3 / trap +40: careful bot escaped only ~5%; then hp 4 / energy 4 / floor +5: ~34% but only 58% of random runs reached floor 7. Now energy 5 / floor +3: careful ~33% escape, random bot reaches floor 7+ in ~82%.)
 - Each floor has 3 doors (left, middle, right). Contents from the day seed:
   - floors 1-10 contain one each of: cash, guard, trap (shuffled).
   - on ~20% of floors the cash door is a key instead.
@@ -26,7 +26,7 @@ vote to help or sabotage it. After the day, the seed is revealed and every score
       trap  -> alarm += 25
   - scan: energy -= 1, reveals ONE hazard door on this floor (guard or trap). Not allowed at energy 0.
   - cash_out: run ends, status "cashed_out", score = loot.
-- Every floor entered adds alarm +5.
+- Every floor entered adds alarm +3.
 - hp 0 or alarm >= 100 -> status "busted", score 0.
 - Clearing floor 10 -> status "escaped", score = loot x 1.5 (rounded).
 - Win (for Byte's leaderboard) = escaped.

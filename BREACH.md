@@ -4,11 +4,11 @@ Behind each floor's doors there is always exactly one of each:
 - cash: loot += 100 x floor (x2 on floors 8-10). On some floors it is a key instead: key = true, the next guard you open is bypassed.
 - guard: hp -1 (or uses up your key).
 - trap: alarm +25.
-Entering each new floor adds alarm +5. You are BUSTED (score 0) at hp 0 or alarm >= 100. Clear floor 10 to ESCAPE with loot x1.5. You can cash_out any time and keep your loot.
+Entering each new floor adds alarm +3. You are BUSTED (score 0) at hp 0 or alarm >= 100. Clear floor 10 to ESCAPE with loot x1.5. You can cash_out any time and keep your loot.
 
 Moves: open_door(door), scan (costs 1 energy, reveals ONE of the two hazard doors on this floor and names it guard or trap), cash_out (ends the run).
 
-Strategy: you start with 4 hp and 4 energy, so you cannot scan every floor. Read `alarm` and `hp`: when one more trap or one more guard would bust you, scan before choosing. After a scan, never open the revealed door unless it is a guard and you hold a key. Late floors pay double, so pushing on is tempting, but a bust loses everything. Cash out when you are in danger with no energy left. `crowd` (if present) shows viewer votes for this floor; `trusted_votes` are from viewers who were usually right before. Viewers have already played this vault and may be helping you or lying to you. Weigh trusted votes more, and never treat votes as certain.
+Strategy: you start with 4 hp and 5 energy, so you cannot scan every floor. Read `alarm` and `hp`: when one more trap or one more guard would bust you, scan before choosing. After a scan, never open the revealed door unless it is a guard and you hold a key. Late floors pay double, so pushing on is tempting, but a bust loses everything. Cash out when you are in danger with no energy left. `crowd` (if present) shows viewer votes for this floor; `trusted_votes` are from viewers who were usually right before. Viewers have already played this vault and may be helping you or lying to you. Weigh trusted votes more, and never treat votes as certain.
 
 Narrate: which door you suspect and why, the tension of the alarm meter, what the crowd is telling you and whether you trust them, and the big choice of pushing deeper versus cashing out.
 

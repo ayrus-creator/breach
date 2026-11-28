@@ -2,10 +2,11 @@
 export const RULES = {
   maxFloors: 10,
   doorsPerFloor: 3,
-  start: { hp: 4, energy: 4, loot: 0, alarm: 0, key: false },
+  start: { hp: 4, energy: 5, loot: 0, alarm: 0, key: false },
   alarmLimit: 100,
-  alarmPerFloorEntered: 5,
+  alarmPerFloorEntered: 3,
   alarmPerTrap: 25,
+  alarmReliefPerCash: 0, // opening a cash door lowers alarm by this much (never below 0)
   keyChancePercent: 20, // chance a floor's cash door is a key instead
   cashPerFloor: 100, // loot += cashPerFloor * floor
   bonusFloorsFrom: 8, // floors >= this pay x bonusMultiplier

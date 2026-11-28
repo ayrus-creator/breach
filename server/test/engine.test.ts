@@ -53,10 +53,24 @@ describe("moves", () => {
     expect(s.legal_moves).toEqual(["open_door", "scan", "cash_out"]);
   });
 
-  it("cash gives 100 x floor, then next floor adds alarm +5", () => {
+  it("cash gives 100 x floor, then next floor adds the per-floor alarm", () => {
     const run = newRun({ ...opts, seed: seedWhere((d) => Object.values(d).includes("cash")) });
     const r = ok(run, { move: "open_door", door: doorWith(run, "cash") });
-    expect(r).toMatchObject({ loot: 100, floor: 2, alarm: 5, turn: 1 });
+    expect(r).toMatchObject({ loot: 100, floor: 2, alarm: RULES.alarmPerFloorEntered, turn: 1 });
+  });
+
+  it("alarmReliefPerCash lowers alarm on cash, never below 0", () => {
+    const saved = RULES.alarmReliefPerCash;
+    (RULES as any).alarmReliefPerCash = 5;
+    try {
+      const run = newRun({ ...opts, seed: seedWhere((d) => Object.values(d).includes("cash")) });
+      const hot = ok({ ...run, alarm: 40 }, { move: "open_door", door: doorWith(run, "cash") });
+      expect(hot.alarm).toBe(40 - 5 + RULES.alarmPerFloorEntered);
+      const cold = ok(run, { move: "open_door", door: doorWith(run, "cash") });
+      expect(cold.alarm).toBe(RULES.alarmPerFloorEntered);
+    } finally {
+      (RULES as any).alarmReliefPerCash = saved;
+    }
   });
 
   it("guard costs 1 hp without a key; key absorbs one guard", () => {

@@ -7,6 +7,7 @@ import { MemoryStore } from "../src/store/memory.js";
 import { BOTS } from "../src/sim/bots.js";
 import { replay } from "../src/engine/engine.js";
 import { floorLayout } from "../src/engine/layout.js";
+import { RULES } from "../src/engine/rules.js";
 
 const SEED = "cd".repeat(32);
 const DAY = 20261128;
@@ -203,7 +204,13 @@ describe("pages", () => {
   it("play page is served as html", async () => {
     const res = await fetch(`${base}/play`);
     expect(res.headers.get("content-type")).toMatch(/^text\/html/);
-    expect(await res.text()).toContain("BREACH");
+    const html = await res.text();
+    expect(html).toContain("BREACH");
+    expect(html).toContain("Scan · costs 1 ⚡");
+    expect(html).toContain("Play again");
+    // how-to box uses the live rule numbers
+    expect(html).toContain(`+${RULES.alarmPerTrap} alarm`);
+    expect(html).toContain(`+${RULES.alarmPerFloorEntered} alarm`);
   });
 });
 
