@@ -244,31 +244,143 @@ window.BreachScene = (function () {
     out[4] = out[4].slice(0, 6) + "k" + eye + "dd" + eye + "k" + out[4].slice(12);
     return out;
   }
+  // Big Phantom: smooth vector drawing on a 48x64 design grid, rendered at height HT (close-up room).
+  function phantomHD(HT, sway, blink, walk, reach) {
+    const k = HT / 64, cw = Math.ceil(56 * k);
+    const c = document.createElement("canvas"); c.width = cw; c.height = HT;
+    const g = c.getContext("2d");
+    g.translate((cw - 48 * k) / 2, 0); g.scale(k, k);
+    g.lineCap = "round"; g.lineJoin = "round";
+    const lit = (col, blur) => { g.shadowColor = col; g.shadowBlur = blur * k; };
+    const noLit = () => { g.shadowBlur = 0; };
+    const path = (f) => { g.beginPath(); f(); };
+    const sw = sway * 0.9;
+    // legs
+    const lo = [0, -2.5, 0, 2.5][walk < 0 ? 0 : walk];
+    g.fillStyle = "#06070f";
+    g.fillRect(16.5 + lo, 52, 6, 12); g.fillRect(25.5 - lo, 52, 6, 12);
+    g.fillStyle = "#3a0d20"; g.fillRect(16.5 + lo, 52, 1, 11);
+    g.fillStyle = "#14286a"; g.fillRect(30.5 - lo, 52, 1, 11);
+    // reaching arm (behind the coat edge)
+    if (reach) {
+      path(() => { g.moveTo(38, 39); g.quadraticCurveTo(46, 36, 54, 35); });
+      g.strokeStyle = "#0b0d1a"; g.lineWidth = 4.5; g.stroke();
+      lit("#2f6bff", 4); g.strokeStyle = "#2f6bff"; g.lineWidth = 0.9;
+      path(() => { g.moveTo(39, 37); g.quadraticCurveTo(46, 34, 54, 33); }); g.stroke(); noLit();
+    }
+    // long dark coat
+    const hem = walk === 1 ? 1.2 : walk === 3 ? -1.2 : 0;
+    const coat = () => { g.moveTo(16, 32); g.quadraticCurveTo(8, 33, 6, 40); g.lineTo(4 + hem, 57); g.quadraticCurveTo(24, 60, 44 + hem, 57); g.lineTo(42, 40); g.quadraticCurveTo(40, 33, 32, 32); g.closePath(); };
+    const cg = g.createLinearGradient(0, 32, 0, 58); cg.addColorStop(0, "#161a3a"); cg.addColorStop(1, "#090a16");
+    path(coat); g.fillStyle = cg; g.fill();
+    // folds + lapels
+    g.strokeStyle = "#1e2350"; g.lineWidth = 0.6;
+    path(() => { g.moveTo(24, 44); g.lineTo(24, 58); }); g.stroke();
+    path(() => { g.moveTo(12, 42); g.lineTo(11, 56); g.moveTo(36, 42); g.lineTo(37, 56); }); g.stroke();
+    // rim light: red/magenta on the left, electric blue on the right, brightest on the shoulders
+    lit("#ff2d55", 5); g.strokeStyle = "#ff2d55"; g.lineWidth = 1.3;
+    path(() => { g.moveTo(17, 32.3); g.quadraticCurveTo(8.5, 33.2, 6.4, 40); g.lineTo(4.5 + hem, 56.5); }); g.stroke();
+    g.strokeStyle = "#ff8aa8"; g.lineWidth = 0.6;
+    path(() => { g.moveTo(15, 32.6); g.quadraticCurveTo(9.5, 33.6, 7.6, 38); }); g.stroke();
+    lit("#2f6bff", 5); g.strokeStyle = "#2f6bff"; g.lineWidth = 1.3;
+    path(() => { g.moveTo(31, 32.3); g.quadraticCurveTo(39.5, 33.2, 41.6, 40); g.lineTo(43.5 + hem, 56.5); }); g.stroke();
+    g.strokeStyle = "#8ac0ff"; g.lineWidth = 0.6;
+    path(() => { g.moveTo(33, 32.6); g.quadraticCurveTo(38.5, 33.6, 40.4, 38); }); g.stroke();
+    noLit();
+    // chest V lit blue
+    const vg = g.createLinearGradient(0, 32, 0, 45); vg.addColorStop(0, "#5aa0ff"); vg.addColorStop(1, "rgba(27,58,154,0)");
+    lit("#2f6bff", 6); path(() => { g.moveTo(20, 32); g.lineTo(24, 45); g.lineTo(28, 32); g.closePath(); }); g.fillStyle = vg; g.fill(); noLit();
+    g.strokeStyle = "#07080f"; g.lineWidth = 1.2;
+    path(() => { g.moveTo(19, 32.5); g.lineTo(23.6, 45); g.moveTo(29, 32.5); g.lineTo(24.4, 45); }); g.stroke();
+    // neck
+    g.fillStyle = "#0e1026"; g.fillRect(20.5, 24, 7, 9.5);
+    lit("#2f6bff", 4); g.strokeStyle = "#3a7bff"; g.lineWidth = 1;
+    path(() => { g.moveTo(21, 25); g.lineTo(21.4, 33); }); g.stroke(); noLit();
+    // long narrow face
+    const face = () => { g.moveTo(17, 14); g.quadraticCurveTo(17, 7.5, 24, 7.5); g.quadraticCurveTo(31, 7.5, 31, 14); g.lineTo(30.4, 22); g.quadraticCurveTo(29, 29, 24, 30); g.quadraticCurveTo(19, 29, 17.6, 22); g.closePath(); };
+    const fg = g.createRadialGradient(19, 21, 1, 24, 18, 12); fg.addColorStop(0, "#1d2a66"); fg.addColorStop(0.5, "#12152f"); fg.addColorStop(1, "#0b0d1a");
+    path(face); g.fillStyle = fg; g.fill();
+    lit("#ff2d55", 4); g.strokeStyle = "#ff2d55"; g.lineWidth = 0.8;
+    path(() => { g.moveTo(17.5, 17); g.lineTo(17.9, 22.5); g.quadraticCurveTo(19.4, 28, 23, 29.6); }); g.stroke(); noLit();
+    g.strokeStyle = "#1c2350"; g.lineWidth = 0.7;
+    path(() => { g.moveTo(24.2, 17); g.lineTo(24.8, 22.5); g.lineTo(23.6, 23.2); }); g.stroke();
+    // glowing almond eyes
+    const eye = (cx, cy, dir) => {
+      if (blink) { g.strokeStyle = "#3a4a8a"; g.lineWidth = 0.6; path(() => { g.moveTo(cx - 2.2, cy + 0.3); g.lineTo(cx + 2.2, cy - 0.1 * dir); }); g.stroke(); return; }
+      path(() => { g.moveTo(cx - 2.3 * dir, cy + 0.4); g.quadraticCurveTo(cx, cy - 1.5, cx + 2.3 * dir, cy - 0.5); g.quadraticCurveTo(cx, cy + 1.2, cx - 2.3 * dir, cy + 0.4); g.closePath(); });
+      lit("#9fc3ff", 6); g.fillStyle = "#ffffff"; g.fill(); g.fill(); noLit();
+    };
+    eye(20.6, 18.4, -1); eye(27.4, 18.4, 1);
+    // big soft swept-back hair: dark mass, then glowing strands
+    const hg = g.createLinearGradient(9, 0, 44, 0);
+    hg.addColorStop(0, "#8a1034"); hg.addColorStop(0.45, "#4a0c2c"); hg.addColorStop(0.72, "#221656"); hg.addColorStop(1, "#141c48");
+    g.fillStyle = hg;
+    const mass = () => { g.moveTo(16.5, 22); g.bezierCurveTo(7, 18, 6, 5, 14, 1.5); g.bezierCurveTo(21, -1, 34 + sw, -1, 41 + sw, 3); g.bezierCurveTo(47 + sw, 7, 47, 16, 41.5, 21); g.bezierCurveTo(39, 14, 35, 11.5, 31, 11.5); g.bezierCurveTo(27, 9.5, 21, 9.5, 18, 12.5); g.bezierCurveTo(16.5, 15, 16.5, 18, 17, 22); g.closePath(); };
+    path(mass); g.fill();
+    const lobes = [[11.5, 19, 5.2], [10.6, 25, 4.4], [12.2, 30.5, 3.2], [41, 17, 3.8], [41.8, 22.5, 2.8]];
+    for (const o of lobes) { path(() => g.arc(o[0], o[1], o[2], 0, 6.29)); g.fill(); }
+    // glowing outline of the hair: red on the left, blue on the right
+    const og = g.createLinearGradient(8, 0, 46, 0);
+    og.addColorStop(0, "#ff2d55"); og.addColorStop(0.55, "#ff4f8a"); og.addColorStop(0.7, "#5aa0ff"); og.addColorStop(1, "#2f6bff");
+    lit("#ff2d55", 5); g.strokeStyle = og; g.lineWidth = 1.1;
+    path(() => { g.moveTo(16.5, 22); g.bezierCurveTo(7, 18, 6, 5, 14, 1.5); g.bezierCurveTo(21, -1, 34 + sw, -1, 41 + sw, 3); g.bezierCurveTo(47 + sw, 7, 47, 16, 41.5, 21); }); g.stroke();
+    for (const o of lobes.slice(0, 3)) { path(() => g.arc(o[0], o[1], o[2], 1.6, 4.9)); g.strokeStyle = "#ff2d55"; g.stroke(); }
+    lit("#2f6bff", 5);
+    for (const o of lobes.slice(3)) { path(() => g.arc(o[0], o[1], o[2], -1.4, 1.5)); g.strokeStyle = "#2f6bff"; g.stroke(); }
+    noLit();
+    const strands = [
+      ["#6a0c2a", 3.2, [16, 7, 12.5, 10, 12.5, 15, 15, 19], [16.5, 21, 13, 23, 13.5, 27]],
+      ["#a0123e", 2.8, [18, 9.5, 21, 5.5, 26, 4.5, 30, 5], [33, 5.5, 35.5, 7.5, 36.5, 10]],
+      ["#5a0e36", 3.0, [20, 11, 24, 8.5, 29, 8.5, 32, 10]],
+      ["#1b3a9a", 2.6, [30, 10.5, 34, 11, 37, 13.5, 38, 17]],
+      ["#d01a48", 1.6, [10.5, 15, 9.5, 18, 11, 21, 10, 24]],
+      ["#ff2d55", 2.2, [15, 4, 9, 7, 8, 13, 11, 17], [13, 20, 9, 22, 10, 26], [11, 28, 13, 29, 13, 31.5]],
+      ["#ff7a9a", 1.3, [17, 6, 12, 9, 12, 14, 14, 17], [16, 20, 12, 22, 13, 25.5]],
+      ["#c0164a", 1.6, [14, 9, 10, 13, 11, 18, 13, 21], [14, 23, 10, 25, 11, 28]],
+      ["#ff2d55", 2.2, [17, 12, 18, 6, 24, 3, 31, 3], [35, 3, 38, 5, 40, 8]],
+      ["#ff8aa8", 1.1, [19, 10, 20, 4, 27, 1, 33, 1.5]],
+      ["#ff2d55", 1.6, [20, 11, 22, 7, 27, 5.5, 32, 6]],
+      ["#5aa0ff", 2.2, [24, 11, 27, 7, 31, 6, 35, 7], [38, 8, 40, 11, 41, 14]],
+      ["#2f6bff", 1.5, [27, 11, 30, 9, 34, 9, 37, 11], [39, 13, 40, 16, 39.5, 19]],
+      ["#9fd0ff", 0.7, [25, 10.5, 28, 7.2, 31, 6.6, 34, 7.2]],
+      ["#ff2d55", 1.4, [31, 11.5, 35, 12, 38, 15, 38, 19], [38, 21, 40, 22.5, 41.2, 21.5]],
+      ["#ff5a7a", 1.0, [18, 13, 16, 10, 15.5, 8, 16.5, 6]],
+    ];
+    for (const st of strands) {
+      lit(st[0], 4); g.strokeStyle = st[0]; g.lineWidth = st[1];
+      path(() => {
+        const p = st[2];
+        g.moveTo(p[0], p[1]); g.bezierCurveTo(p[2], p[3], p[4] + sw * 0.5, p[5], p[6] + sw, p[7]);
+        for (let i = 3; i < st.length; i++) { const q = st[i]; g.bezierCurveTo(q[0] + sw, q[1], q[2] + sw, q[3], q[4] + sw * 0.6, q[5]); }
+      });
+      g.stroke();
+    }
+    noLit();
+    return c;
+  }
   const PH_CACHE = {};
+  // N = 16: the pixel mini for tower rooms. Any other N: the smooth Phantom, N pixels tall.
   function phantom(N, sway, blink, walk, reach, tint) {
     const key = N + ":" + sway + ":" + (blink ? 1 : 0) + ":" + walk + ":" + (reach ? 1 : 0) + ":" + (tint || "");
     if (PH_CACHE[key]) return PH_CACHE[key];
-    let rows = phRows(sway, blink, walk, reach);
-    if (N === 16) rows = phMini(rows);
-    const c = document.createElement("canvas"); c.width = N; c.height = N;
-    const g = c.getContext("2d");
-    const tv = tint ? rgbOf(tint) : null;
-    rows.forEach((row, y) => {
-      for (let x = 0; x < row.length; x++) {
-        const p = row[x];
-        if (p === ".") continue;
-        let col = PH_PAL[p];
-        if (tv && p !== "w") { const v = rgbOf(col); col = "rgb(" + Math.round((v[0] + tv[0] * 1.3) / 2.3) + "," + Math.round((v[1] + tv[1] * 1.3) / 2.3) + "," + Math.round((v[2] + tv[2] * 1.3) / 2.3) + ")"; }
-        g.fillStyle = col; g.fillRect(x, y, 1, 1);
-      }
-    });
+    let c;
+    if (N === 16) {
+      const rows = phMini(phRows(sway, blink, walk, reach));
+      c = document.createElement("canvas"); c.width = 16; c.height = 16;
+      const g = c.getContext("2d");
+      rows.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] !== ".") { g.fillStyle = PH_PAL[row[x]]; g.fillRect(x, y, 1, 1); } });
+    } else c = phantomHD(N, sway, blink, walk, reach);
+    if (tint) {
+      const g = c.getContext("2d");
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalCompositeOperation = "source-atop"; g.globalAlpha = 0.55; g.fillStyle = tint; g.fillRect(0, 0, c.width, c.height);
+      g.globalCompositeOperation = "source-over"; g.globalAlpha = 1;
+    }
     PH_CACHE[key] = c;
     return c;
   }
-  // Draw the Phantom with feet at (x + N/2, feetY). act: idle | walk | reach | hit | laser | cash | key
-  function drawPhantom(ctx, N, cx, feetY, t, act, actK, sc) {
-    sc = sc || 1;
-    const D = N * sc;
+  // Draw the Phantom with feet at (cx, feetY). act: idle | walk | reach | hit | laser | cash | key
+  function drawPhantom(ctx, N, cx, feetY, t, act, actK) {
     const sway = act === "walk" ? 1 : Math.round(Math.sin(t * 2.2));
     const blink = act === "idle" && t % 4.2 < 0.14;
     const walk = act === "walk" ? Math.floor(t * 8) % 4 : -1;
@@ -276,17 +388,18 @@ window.BreachScene = (function () {
     if (act === "hit" && Math.floor(actK * 10) % 2 === 0) tint = "#ff2d55";
     if (act === "laser" && Math.floor(actK * 14) % 2 === 0) tint = "#2f6bff";
     const img = phantom(N, sway, blink, walk, act === "reach", tint);
-    const x = Math.round(cx - D / 2), y = Math.round(feetY - D);
+    const D = N, Wd = img.width;
+    const x = Math.round(cx - Wd / 2), y = Math.round(feetY - D);
     const keep = X; X = ctx;
-    oval(cx + (D >= 32 ? 3 : 1), feetY, D * 0.55, Math.max(1, D / 14), "rgba(140,185,255,0.13)"); // the eyes light the floor
-    ctx.drawImage(img, x, y, D, D);
-    if (!blink) glow(cx, y + Math.round(D * 0.27), Math.max(3, D / 5), "120,170,255", 0.3);
-    if (act === "laser" && Math.floor(actK * 14) % 2) for (let i = 0; i < D; i += 3) R(x, y + i, D, 1, "rgba(90,160,255,0.35)");
-    if (act === "hit") { const a = 0.5 * (1 - actK); R(x - 2, y - 2, D + 4, D + 4, "rgba(255,30,60," + a.toFixed(2) + ")"); }
+    oval(cx + (D >= 32 ? 3 : 1), feetY, D * 0.42, Math.max(1, D / 18), "rgba(140,185,255,0.14)"); // the eyes light the floor
+    ctx.drawImage(img, x, y);
+    if (!blink) glow(cx, y + Math.round(D * (N === 16 ? 0.27 : 0.29)), Math.max(3, D / 6), "120,170,255", 0.3);
+    if (act === "laser" && Math.floor(actK * 14) % 2) for (let i = 0; i < D; i += 3) R(x, y + i, Wd, 1, "rgba(90,160,255,0.35)");
+    if (act === "hit") glow(cx, y + D * 0.45, D * 0.45, "255,30,60", 0.35 * (1 - actK));
     if (act === "cash" || act === "key") {
       const c = act === "cash" ? "#ffe066" : "#9ff6ff";
       for (let i = 0; i < 11; i++) {
-        const a = i * 0.7 + actK * 5, rr = D * (0.35 + actK * 0.5);
+        const a = i * 0.7 + actK * 5, rr = D * (0.3 + actK * 0.4);
         const sx = cx + Math.cos(a) * rr, sy = y + D * 0.45 + Math.sin(a) * rr * 0.7 - actK * D * 0.3;
         if (hh(i * 7 + Math.floor(t * 12)) > 0.35) { R(sx, sy, 1, 1, c); if (D >= 32) { R(sx - 1, sy, 3, 1, c); R(sx, sy - 1, 1, 3, c); } }
       }
@@ -295,21 +408,21 @@ window.BreachScene = (function () {
   }
   // Busted: the Phantom dissolves into smoke.
   const DIS = document.createElement("canvas");
-  function drawDissolve(ctx, N, cx, feetY, t, k, sc) {
-    sc = sc || 1;
-    const D = N * sc;
-    DIS.width = N; DIS.height = N;
+  function drawDissolve(ctx, N, cx, feetY, t, k) {
+    const img = phantom(N, 0, false, -1, false, k < 0.3 ? "#ff2d55" : null);
+    const Wd = img.width, D = img.height, cell = N === 16 ? 1 : 2;
+    DIS.width = Wd; DIS.height = D;
     const g = DIS.getContext("2d");
-    g.drawImage(phantom(N, 0, false, -1, false, k < 0.3 ? "#ff2d55" : null), 0, 0);
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (hh(x * 131 + y * 7919) < k * 1.15 - (y / N) * 0.15) g.clearRect(x, y, 1, 1);
-    const x0 = Math.round(cx - D / 2), y0 = Math.round(feetY - D);
-    ctx.drawImage(DIS, x0, y0, D, D);
+    g.drawImage(img, 0, 0);
+    for (let y = 0; y < D; y += cell) for (let x = 0; x < Wd; x += cell) if (hh(x * 131 + y * 7919) < k * 1.15 - (y / D) * 0.15) g.clearRect(x, y, cell, cell);
+    const x0 = Math.round(cx - Wd / 2), y0 = Math.round(feetY - D);
+    ctx.drawImage(DIS, x0, y0);
     const keep = X; X = ctx;
     for (let i = 0; i < 7; i++) {
       const ph = (k * 1.4 + i / 7) % 1;
       if (k > 0.95 && ph > 0.6) continue;
-      const r = Math.max(1, Math.round((D / 10) * (1 + ph * 2)));
-      oval(cx + Math.sin(i * 2.1 + ph * 4) * D * 0.3, y0 + D * 0.6 - ph * D * 0.9, r, r, "rgba(150,150,175," + (0.55 * (1 - ph) * Math.min(1, k * 4)).toFixed(2) + ")");
+      const r = Math.max(1, Math.round((D / 12) * (1 + ph * 2)));
+      oval(cx + Math.sin(i * 2.1 + ph * 4) * D * 0.25, y0 + D * 0.6 - ph * D * 0.9, r, r, "rgba(150,150,175," + (0.55 * (1 - ph) * Math.min(1, k * 4)).toFixed(2) + ")");
     }
     X = keep;
   }
@@ -615,12 +728,12 @@ window.BreachScene = (function () {
       if (!st && mode === "watch") return;
       const x = 16 + mo, y = 164, w = 178, h = 62;
       const gl = hh(Math.floor(t * 4)) < 0.06 ? 2 : 0;
-      R(x + gl, y, w, h, "rgba(40,200,255,0.10)");
-      R(x + gl, y, w, 1, "rgba(120,240,255,0.7)"); R(x + gl, y + h - 1, w, 1, "rgba(120,240,255,0.7)");
-      R(x + gl, y, 1, h, "rgba(120,240,255,0.5)"); R(x + gl + w - 1, y, 1, h, "rgba(120,240,255,0.5)");
+      R(x + gl, y, w, h, "rgba(150,60,255,0.16)");
+      R(x + gl, y, w, 1, "rgba(220,140,255,0.9)"); R(x + gl, y + h - 1, w, 1, "rgba(220,140,255,0.9)");
+      R(x + gl, y, 1, h, "rgba(220,140,255,0.6)"); R(x + gl + w - 1, y, 1, h, "rgba(220,140,255,0.6)");
       const day = st ? fmtDay(st.day) : "--";
       const loot = st ? (st.done ? st.score : Math.round(shownLoot)) : 0;
-      text("VAULT DAY " + day, x + 6 + gl, y + 5, "#9ff6ff");
+      text("VAULT DAY " + day, x + 6 + gl, y + 5, "#e6b8ff");
       text("· LOOT " + loot, x + 6 + gl, y + 15, "#ffe066");
       const c = st && st.crowd;
       if (c) {
@@ -679,7 +792,8 @@ window.BreachScene = (function () {
     }
     function drawReflections(t) {
       // wet road: neon and tower light shimmering in puddles
-      const src = [[444, 46, "255,225,77"], [488, 6, "77,255,154"], [18, 54, "255,79,168"], [TX + 20, TW - 40, "90,140,255"], [432, 56, "255,45,85"]];
+      const src = [[444, 46, "255,225,77"], [488, 6, "77,255,154"], [18, 54, "255,79,168"], [TX + 20, TW - 40, "90,140,255"], [432, 56, "255,45,85"],
+        [TX - 3, 5, "192,77,255"], [TX + TW - 2, 5, "255,79,168"], [196, 9, "255,79,168"], [100, 70, "192,77,255"], [560, 50, "192,77,255"]];
       const lvl = alarmLevel();
       if (lvl >= 2) src.push([TX - 60, 60, Math.floor(t * 4) % 2 ? "255,45,85" : "47,107,255"]);
       for (const s of src) for (let y = STREET + 8; y < H; y += 2) {
@@ -735,6 +849,95 @@ window.BreachScene = (function () {
         d.y += d.v * dt; d.x -= d.v * dt * 0.15;
         if (d.y > H) { d.y = -4; d.x = Math.random() * (W + 40); }
         X.fillRect(Math.round(d.x), Math.round(d.y), 1, 3);
+      }
+    }
+
+    // ---------- purple neon layer ----------
+    const KANJI = {};
+    function kanji(seed) {
+      if (KANJI[seed]) return KANJI[seed];
+      const q = rng(seed * 7 + 3), g = [0, 0, 0, 0, 0, 0, 0];
+      const top = q() < 0.6 ? 0 : 1; g[top] |= 31;
+      const vc = q() < 0.5 ? 2 : q() < 0.5 ? 1 : 3; for (let r = top; r < 7; r++) g[r] |= 16 >> vc;
+      for (let n = 0; n < 2 + Math.floor(q() * 2); n++) {
+        const r = 2 + Math.floor(q() * 5);
+        if (q() < 0.5) g[r] |= q() < 0.5 ? 31 : 14;
+        else { const col = Math.floor(q() * 5), r0 = 2 + Math.floor(q() * 3); for (let rr = r0; rr < Math.min(7, r0 + 3); rr++) g[rr] |= 16 >> col; }
+      }
+      if (q() < 0.5) { g[6] |= 17; g[5] |= 10; }
+      return (KANJI[seed] = g);
+    }
+    function glyph(gl, x, y, c, k) {
+      X.fillStyle = c;
+      for (let r = 0; r < 7; r++) for (let col = 0; col < 5; col++) if (gl[r] & (16 >> col)) X.fillRect(x + col * k, y + r * k, k, k);
+    }
+    function kanjiSign(x, y, n, seed, c, t) {
+      const off = hh(seed * 13 + Math.floor(t * 8)) < 0.03;
+      R(x - 2, y - 2, 9, n * 9 + 3, "rgba(20,6,30,0.85)");
+      R(x - 2, y - 2, 9, 1, c); R(x - 2, y + n * 9, 9, 1, c);
+      for (let i = 0; i < n; i++) glyph(kanji(seed + i), x, y + i * 9, off && i % 2 ? "#3a1a4a" : c, 1);
+      if (!off) R(x - 4, y - 4, 13, n * 9 + 7, "rgba(" + rgbStr(c) + ",0.10)");
+    }
+    function skylineGlow(t) {
+      const a = 0.10 + 0.06 * Math.sin(t * 0.6);
+      for (let i = 0; i < 6; i++) R(0, 150 + i * 18, W, 18, "rgba(170,60,255," + (a * (i + 1) / 6).toFixed(3) + ")");
+    }
+    function skyBeams(t) {
+      const beams = [[60, "192,77,255", 0.25], [560, "255,79,168", 0.18], [300, "63,240,255", 0.14], [610, "192,77,255", 0.32]];
+      for (let i = 0; i < beams.length; i++) {
+        const b = beams[i], a = Math.sin(t * b[2] + i) * 0.35, top = -10;
+        const tx = b[0] + Math.sin(a) * 260;
+        poly([[b[0] - 2, 300], [b[0] + 2, 300], [tx + 9, top], [tx - 9, top]], "rgba(" + b[1] + ",0.06)");
+      }
+    }
+    const adDrones = [
+      { x: 80, y: 118, v: 9, dir: 1, c: "#c04dff", s: 11 },
+      { x: 520, y: 98, v: 7, dir: -1, c: "#ff4fa8", s: 23 },
+      { x: 300, y: 148, v: 5, dir: 1, c: "#3ff0ff", s: 37 },
+    ];
+    function drawAdDrones(t, dt) {
+      for (const d of adDrones) {
+        d.x += d.v * d.dir * dt;
+        if (d.x > W + 30) d.x = -30; if (d.x < -30) d.x = W + 30;
+        const x = Math.round(d.x), y = Math.round(d.y + Math.sin(t * 1.3 + d.s) * 3);
+        R(x - 3, y - 4, 6, 2, "#1c1a38"); R(x - 7, y - 5, 4, 1, Math.floor(t * 20) % 2 ? "#8a90c0" : "#3a4070"); R(x + 3, y - 5, 4, 1, Math.floor(t * 20 + 1) % 2 ? "#8a90c0" : "#3a4070");
+        R(x - 9, y - 2, 18, 11, "#0a0616"); R(x - 8, y - 1, 16, 9, "rgba(" + rgbStr(d.c) + ",0.25)");
+        const ph = Math.floor(t * 0.7 + d.s) % 3;
+        if (ph === 0) { glyph(kanji(d.s + Math.floor(t * 0.7)), x - 7, y, d.c, 1); glyph(kanji(d.s + 5 + Math.floor(t * 0.7)), x + 1, y, d.c, 1); }
+        else if (ph === 1) { for (let i = 0; i < 4; i++) { const hgt = 1 + ((i * 3 + Math.floor(t * 4)) % 6); R(x - 7 + i * 4, y + 7 - hgt, 3, hgt, d.c); } }
+        else { R(x - 6, y + 1, 12, 5, d.c); R(x - 4, y + 2, 8, 3, "#0a0616"); }
+        glow(x, y + 3, 14, rgbStr(d.c), 0.25);
+        R(x, y + 9, 1, 2, "#ff2d55");
+      }
+    }
+    function neonTube(x0, y0, x1, y1, c, a) {
+      const col = "rgba(" + rgbStr(c) + "," + a.toFixed(2) + ")", halo = "rgba(" + rgbStr(c) + "," + (a * 0.18).toFixed(3) + ")";
+      if (y0 === y1) { R(x0, y0 - 1, x1 - x0, 3, halo); R(x0, y0, x1 - x0, 1, col); }
+      else { R(x0 - 1, y0, 3, y1 - y0, halo); R(x0, y0, 1, y1 - y0, col); }
+    }
+    function neonOutlines(t, mo) {
+      const p = 0.75 + 0.25 * Math.sin(t * 1.7);
+      const f = hh(Math.floor(t * 10)) < 0.03 ? 0.25 : 1;
+      neonTube(0, 150, 214 + mo, 150, "#c04dff", p * f);
+      neonTube(214 + mo, 150, 214 + mo, 300, "#ff4fa8", p * 0.8);
+      neonTube(430 + mo, 80, 504 + mo, 80, "#c04dff", p);
+      neonTube(430 + mo, 80, 430 + mo, 296, "#c04dff", p * 0.9 * f);
+      neonTube(504 + mo, 120, 640, 120, "#ff4fa8", p * 0.7);
+      kanjiSign(200 + mo, 160, 9, 101, "#ff4fa8", t);
+      kanjiSign(436 + mo, 112, 8, 202, "#c04dff", t);
+      kanjiSign(612 + mo, 132, 10, 303, "#3ff0ff", t);
+    }
+    function towerNeon(t) {
+      const p = 0.8 + 0.2 * Math.sin(t * 2.1);
+      neonTube(TX - 1, FT - 12, TX - 1, STREET - 3, "#c04dff", p);
+      neonTube(TX + TW, FT - 12, TX + TW, STREET - 3, "#ff4fa8", p);
+      neonTube(TX - 6, FT - 13, TX + TW + 6, FT - 13, "#c04dff", p);
+    }
+    function streetFog(t) {
+      for (let i = 0; i < 5; i++) R(0, 282 + i * 9, W, 9, "rgba(150,60,230," + (0.015 + i * 0.012).toFixed(3) + ")");
+      for (let i = 0; i < 6; i++) {
+        const x = ((i * 137 + t * (4 + i)) % (W + 120)) - 60;
+        oval(x, 318 + (i % 3) * 6, 46, 5, "rgba(190,90,255,0.07)");
       }
     }
 
@@ -921,15 +1124,15 @@ window.BreachScene = (function () {
           else if (a < 1.9) { x = tx; act = reactOf(anim.found); k = (a - 0.9) / 1; }
           else { x = tx; }
         } else if (animHere && s.done) x = BIGX(ox, DOORS.indexOf(anim.door)) + 18;
-        const feet = oy + h - 3, PN = 32;
+        const feet = oy + h - 3, PN = 72;
         if (s.status === "busted") {
           const kk = bustK(t);
-          if (kk < 0) drawPhantom(g, PN, x, feet, t, act, k, 2);
-          else if (kk < 1) drawDissolve(g, PN, x, feet, t, kk, 2);
+          if (kk < 0) drawPhantom(g, PN, x, feet, t, act, k);
+          else if (kk < 1) drawDissolve(g, PN, x, feet, t, kk);
         } else if (s.done) {
-          if (doneFresh && t - doneT0 < 1) drawPhantom(g, PN, x, feet, t, "walk", 0, 2);
+          if (doneFresh && t - doneT0 < 1) drawPhantom(g, PN, x, feet, t, "walk", 0);
           else { text(s.status === "escaped" ? "OUT THE ROOF!" : "OUT THE WINDOW!", ox + w / 2 - textW(s.status === "escaped" ? "OUT THE ROOF!" : "OUT THE WINDOW!") / 2, oy + 96, "#ffe066"); }
-        } else drawPhantom(g, PN, x, feet, t, act, k, 2);
+        } else drawPhantom(g, PN, x, feet, t, act, k);
       } else textC("WAITING...", ox + w / 2, oy + 96, "#b8c0ff");
       // floaters
       floaters = floaters.filter((q) => t - q.t0 < 1.8);
@@ -1049,7 +1252,7 @@ window.BreachScene = (function () {
     function statusLine(t) {
       const s = st;
       if (!s) return opts.idle || "WAITING FOR THE PHANTOM...";
-      const who = (s.player || "THE PHANTOM") + (opts.live ? "" : "");
+      const who = displayName(s);
       if (s.done) {
         if (s.status === "escaped") return who + " ESCAPED OVER THE ROOFTOPS · SCORE " + s.score;
         if (s.status === "cashed_out") return who + " SLIPPED OUT ON FLOOR " + s.floor + " · SCORE " + s.score;
@@ -1066,6 +1269,10 @@ window.BreachScene = (function () {
         if (tot) { const best = DOORS.reduce((a, b) => (c.votes[b] > c.votes[a] ? b : a)); crowd = " · CROWD SAYS " + best; }
       }
       return who + " ON FLOOR " + s.floor + ", CHOOSING A DOOR · " + mood + crowd;
+    }
+    function displayName(s) {
+      const n = opts.name ? opts.name(s) : s.player;
+      return n && n !== "anon" ? n : "THE PHANTOM";
     }
     function fmtDay(d) {
       const s = String(d || "");
@@ -1086,7 +1293,7 @@ window.BreachScene = (function () {
       R(x + 4, y + 4, w - 8, 1, "rgba(255,255,255,0.1)");
       textC(T[0], cx, y + 10, T[1], 3, "#000");
       textC("SCORE " + s.score, cx, y + 40, "#ffffff", 2, "#000");
-      const fl = "FLOORS " + (s.result ? s.result.floors_cleared : "?") + "/" + s.max_floors + " · " + (s.player || "");
+      const fl = "FLOORS " + (s.result ? s.result.floors_cleared : "?") + "/" + s.max_floors + " · " + displayName(s);
       textC(fl, cx, y + 62, "#b8c0ff");
       const tx = s.result && s.result.receipt_tx;
       if (tx) {
@@ -1124,19 +1331,25 @@ window.BreachScene = (function () {
       ctx.drawImage(skyL, 0, 0);
       drawStars(t);
       drawMoon();
+      skyBeams(t);
       drawSearchlights(t);
       drawSmog(t);
+      skylineGlow(t);
       ctx.drawImage(backL, bo, 0);
       drawBackLive(t, bo);
+      drawAdDrones(t, dt);
       drawSkyCars(dt);
       ctx.drawImage(midL, mo - 10, 0);
       drawSigns(t, mo - 10);
+      neonOutlines(t, mo - 10);
       drawCat(t, mo - 10);
       sirensOnBuildings(t);
       drawBillboard(t, mo - 10);
       drawTrain(t);
       drones(t, false);
+      R(0, 0, W, H, "rgba(4,2,16,0.16)"); // dim the city a touch so the tower stays the brightest thing
       ctx.drawImage(towerL, 0, 0);
+      towerNeon(t);
       drawRooms(t);
       drawRoofSign(t);
       ctx.drawImage(streetL, 0, 0);
@@ -1161,6 +1374,7 @@ window.BreachScene = (function () {
           else if (k < 1) drawDissolve(ctx, 16, p.x, p.y, t, k);
         } else { const p = towerPhantom(t); drawPhantom(ctx, 16, p.x, p.y, t, p.act, p.k); }
       }
+      streetFog(t);
       drones(t, true);
       drawRain(t, dt);
       if (lvl === 3) {

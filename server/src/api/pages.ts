@@ -83,36 +83,50 @@ export function playPage() {
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>BREACH – Phantom vs Argent Tower</title>
 <style>${BASE_CSS}
   ${PX_CSS}
-  body { max-width: 1280px; padding: 8px; background: #05061a; color: #e8e6ff;
-    font-family: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace; }
-  canvas { display: block; width: 100%; image-rendering: pixelated; image-rendering: crisp-edges; }
-  .grid { display: grid; grid-template-columns: 1fr 34%; gap: 10px; align-items: start; }
-  .stage { position: relative; border: 2px solid #3ff0ff; box-shadow: 0 0 18px #3ff0ff44, 0 0 0 2px #ff2d5555; }
-  .close { border: 2px solid #ff2d55; box-shadow: 0 0 18px #ff2d5544; }
-  .close canvas { cursor: pointer; }
+  html, body { height: 100%; }
+  body { max-width: none; margin: 0; padding: 0; color: #e8e6ff; overflow: hidden;
+    font-family: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace;
+    background: radial-gradient(ellipse at 40% 45%, #2a0f4a 0%, #12072a 45%, #05030f 100%); }
+  canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+  .app { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 28vw, 420px); gap: 10px; height: 100vh; padding: 10px; box-sizing: border-box; }
+  .wrap { position: relative; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, #3a1260aa 0%, #14062800 70%); }
+  .stage { position: relative; border: 2px solid #c04dff; box-shadow: 0 0 28px #c04dff66, 0 0 70px #ff4fa822, 0 0 0 2px #3ff0ff33; }
+  .stage canvas { width: 100%; height: 100%; }
+  .side { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
+  .thief { display: flex; align-items: center; gap: 8px; background: #0d0a24; border: 2px solid #ff4fa8; box-shadow: 0 0 14px #ff4fa844; padding: 6px 8px; }
+  .thief label { color: #ff4fa8; font-weight: bold; letter-spacing: 2px; font-size: .85em; white-space: nowrap; }
+  .thief input { font: inherit; flex: 1; min-width: 0; padding: 7px 8px; background: #05040f; color: #fff; border: 1px solid #5a2a7a; text-transform: uppercase; }
+  .close { border: 2px solid #3ff0ff; box-shadow: 0 0 18px #3ff0ff44; }
+  .close canvas { width: 100%; cursor: pointer; }
   #receipt { position: absolute; display: none; }
-  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } .close { order: -1; } }
-  .doors3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
-  .doors3 .px { padding: 14px 4px; }
+  .doors3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .doors3 .px { padding: 12px 4px; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; } .row .px { flex: 1; }
-  .px { background: #1a1f4a; box-shadow: inset -3px -3px 0 #0e1230, inset 3px 3px 0 #3a4488, 0 0 0 2px #3ff0ff66; }
+  .px { background: #1d1446; box-shadow: inset -3px -3px 0 #0e0a26, inset 3px 3px 0 #4a3a98, 0 0 0 2px #c04dff77; }
   .px.gold { background: #c99a1b; color: #201400; box-shadow: inset -3px -3px 0 #8a6a10, inset 3px 3px 0 #ffe066, 0 0 0 2px #120c22; }
-  .px.red { background: #a01838; box-shadow: inset -3px -3px 0 #600a20, inset 3px 3px 0 #ff5a7a, 0 0 0 2px #120c22; }
-  .warning { border-radius: 0; text-transform: uppercase; font-size: .9em; }
-  .event { border-radius: 0; background: #0d1030; border: 2px solid #2a3166; font-size: .9em; }
-  .end { border-radius: 0; background: #0d1030; } .end a { color: #3ff0ff; }
-  input.name { font: inherit; padding: 10px; background: #0d1030; color: #fff; border: 2px solid #3a4488; flex: 1; min-width: 120px; }
-  .hint { opacity: .6; font-size: .8em; margin-top: 6px; }
-  #howto { position: fixed; inset: 0; background: #05061ae0; display: none; align-items: center; justify-content: center; z-index: 9; padding: 14px; }
+  .warning { border-radius: 0; text-transform: uppercase; font-size: .85em; margin: 0; }
+  .event { border-radius: 0; background: #0d0a24; border: 2px solid #3a2a6a; font-size: .85em; margin: 0; }
+  .end { border-radius: 0; background: #0d0a24; margin: 0; } .end a { color: #3ff0ff; }
+  .hint { opacity: .6; font-size: .75em; }
+  .dev { font: inherit; font-size: .7em; background: none; color: #6a5a9a; border: 1px solid #3a2a6a; padding: 2px 8px; cursor: pointer; align-self: flex-start; }
+  #raw { display: none; margin: 0; } #raw.on { display: block; }
+  #howto { position: fixed; inset: 0; background: #05031ae0; display: none; align-items: center; justify-content: center; z-index: 9; padding: 14px; }
   #howto.on { display: flex; }
-  #howto .box { background: #0d1030; border: 2px solid #3ff0ff; box-shadow: 0 0 30px #3ff0ff55; max-width: 520px; padding: 18px; }
-  #howto h2 { margin: 0 0 10px; color: #3ff0ff; letter-spacing: 2px; font-size: 1.1em; }
+  #howto .box { background: #0d0a24; border: 2px solid #c04dff; box-shadow: 0 0 30px #c04dff66; max-width: 520px; padding: 18px; }
+  #howto h2 { margin: 0 0 10px; color: #ff4fa8; letter-spacing: 2px; font-size: 1.1em; }
   #howto ol { padding-left: 22px; margin: 0 0 12px; line-height: 1.5; } #howto li { margin: 8px 0; }
   #howto .k { color: #ffd23f; font-weight: bold; } #howto .small { opacity: .7; font-size: .85em; line-height: 1.5; }
+  @media (max-width: 760px), (max-aspect-ratio: 1/1) {
+    body { overflow: auto; }
+    .app { grid-template-columns: 1fr; height: auto; min-height: 100vh; }
+    .side { overflow: visible; }
+  }
 </style></head><body>
-<div class="grid">
-  <div class="stage" id="stage"><canvas id="scene" width="640" height="360" aria-label="BREACH: the Phantom climbs Argent Tower"></canvas><a id="receipt" target="_blank" rel="noopener" aria-label="Run receipt on Solana explorer"></a></div>
-  <div>
+<div class="app">
+  <div class="wrap" id="wrap"><div class="stage" id="stage"><canvas id="scene" width="640" height="360" aria-label="BREACH: the Phantom climbs Argent Tower"></canvas><a id="receipt" target="_blank" rel="noopener" aria-label="Run receipt on Solana explorer"></a></div></div>
+  <div class="side">
+    <div class="thief"><label for="thief">THIEF NAME</label><input id="thief" maxlength="32" placeholder="THE PHANTOM" autocomplete="nickname"></div>
     <div class="close"><canvas id="closeup" width="204" height="152" aria-label="Close-up of the current floor: click a door"></canvas></div>
     <div id="game" style="display:none">
       <div class="doors3" id="doors">
@@ -121,12 +135,14 @@ export function playPage() {
         <button class="px" data-door="right">3 · Right</button>
       </div>
       <div class="row" id="actions"><button class="px" id="scan">F · Scan · costs 1 ⚡</button><button class="px gold" id="cashBtn">C · Cash out</button></div>
-      <div class="warning" id="warning"></div>
-      <div class="event" id="event"></div>
-      <div class="error" id="err"></div>
-      <div class="end" id="end" style="display:none"></div>
     </div>
-    <div class="hint">Tap a door in the close-up. Keys: 1 / 2 / 3 doors · F scan · C cash out · Enter play again · <a href="#" id="help" style="color:#3ff0ff">how to play</a></div>
+    <div class="warning" id="warning"></div>
+    <div class="event" id="event"></div>
+    <div class="error" id="err"></div>
+    <div class="end" id="end" style="display:none"></div>
+    <div class="hint">Tap a door in the close-up. Keys: 1 / 2 / 3 doors · F scan · C cash out · Enter play again · <a href="#" id="help" style="color:#ff4fa8">how to play</a></div>
+    <button class="dev" id="devBtn">dev</button>
+    <pre id="raw"></pre>
   </div>
 </div>
 <div id="howto"><div class="box">
@@ -136,16 +152,29 @@ export function playPage() {
     <li><span class="k">See what's behind it.</span> Chips = loot. Guard = −1 ❤ (a keycard gets you past). Lasers = +${R.alarmPerTrap} alarm, and each new floor adds +${R.alarmPerFloorEntered} alarm. Stuck? Scan (⚡) marks one danger door.</li>
     <li><span class="k">Go deeper or cash out.</span> Higher floors pay more. Busted at 0 ❤ or ${R.alarmLimit} alarm = lose it all. Clear floor ${R.maxFloors} for loot ×${R.escapeMultiplier}.</li>
   </ol>
-  <div class="small">Everyone gets the same tower today: it was sealed on Solana before the first door opened, and your finished run gets a receipt on-chain.</div>
-  <div class="row"><input class="name" id="name" placeholder="your name (optional)" maxlength="32"><button class="px gold" id="go">Got it ▶</button></div>
+  <div class="small">Everyone gets the same tower today: it was sealed on Solana before the first door opened, and your finished run gets a receipt on-chain. Set your THIEF NAME in the side panel.</div>
+  <div class="row"><button class="px gold" id="go">Got it ▶</button></div>
 </div></div>
-<details class="raw"><summary>Full state JSON</summary><pre id="raw"></pre></details>
 <script>
 ${SCENE_JS}
 const $ = (id) => document.getElementById(id);
 const CLUSTER = ${js(cluster())};
 let run = null, token = null, busy = false;
+const thiefName = () => ($("thief").value || "").trim();
+$("thief").value = localStorage.getItem("breach-player") || "";
+$("thief").oninput = () => localStorage.setItem("breach-player", thiefName());
+// Fit the 16:9 canvas into the free space (letterboxed); on phones it takes the full width.
+function fit() {
+  const w = $("wrap").clientWidth, h = $("wrap").clientHeight;
+  const narrow = matchMedia("(max-width: 760px), (max-aspect-ratio: 1/1)").matches;
+  let cw = w, ch = (w * 9) / 16;
+  if (!narrow && ch > h) { ch = h; cw = (h * 16) / 9; }
+  $("stage").style.width = Math.floor(cw) + "px"; $("stage").style.height = Math.floor(ch) + "px";
+}
+addEventListener("resize", fit); fit();
+$("devBtn").onclick = () => $("raw").classList.toggle("on");
 const scene = BreachScene.create($("scene"), { side: "keys", closeup: $("closeup"), link: $("receipt"), cluster: CLUSTER,
+  name: (s) => (s.player && s.player !== "anon" ? s.player : thiefName()),
   idle: "STARTING YOUR HEIST...", onDoor: (d) => move({ move: "open_door", door: d }) });
 const END = {
   escaped: { title: "ESCAPED!", line: (s) => "You cleared all " + s.max_floors + " floors and jumped onto a hover-car. Loot ×${R.escapeMultiplier}." },
@@ -174,11 +203,10 @@ function render(s) {
     $("end").innerHTML = '<h2></h2><div class="score">Score ' + s.score + '</div><div class="line"></div>' +
       '<div class="line">Floors cleared: ' + s.result.floors_cleared + ' / ' + s.max_floors + '</div>' +
       (tx ? '<div class="line"><a target="_blank" rel="noopener" id="rcpt">Receipt on Solana ↗</a></div>' : '<div class="line" style="opacity:.6">Writing your receipt to Solana…</div>') +
-      '<div class="row"><input class="name" id="name2" placeholder="your name" maxlength="32"><button class="px gold" id="again">Play again</button></div>';
+      '<div class="row"><button class="px gold" id="again">Play again</button></div>';
     $("end").querySelector("h2").textContent = x.title;
     $("end").querySelector(".line").textContent = x.line(s);
     if (tx) $("rcpt").href = "https://explorer.solana.com/tx/" + encodeURIComponent(tx) + "?cluster=" + CLUSTER;
-    $("name2").value = localStorage.getItem("breach-player") || "";
     $("end").style.display = "";
     $("again").onclick = startRun;
   } else $("end").style.display = "none";
@@ -197,11 +225,9 @@ async function move(m) {
 async function startRun() {
   if (busy) return;
   busy = true;
-  const n2 = $("name2");
-  if (n2 && n2.value.trim()) localStorage.setItem("breach-player", n2.value.trim());
   try {
     const r = await fetch("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ player: localStorage.getItem("breach-player") || "anon", mode: "human" }) });
+      body: JSON.stringify({ player: thiefName() || "anon", mode: "human" }) });
     const s = await r.json();
     token = s.play_token; delete s.play_token;
     render(s);
@@ -222,13 +248,11 @@ for (const b of document.querySelectorAll("#doors button")) b.onclick = () => mo
 $("scan").onclick = () => move({ move: "scan" });
 $("cashBtn").onclick = () => move({ move: "cash_out" });
 function closeHowto() {
-  const n = $("name").value.trim();
-  if (n) localStorage.setItem("breach-player", n);
   localStorage.setItem("breach-howto", "1");
   $("howto").classList.remove("on");
 }
 $("go").onclick = closeHowto;
-$("help").onclick = (e) => { e.preventDefault(); $("name").value = localStorage.getItem("breach-player") || ""; $("howto").classList.add("on"); };
+$("help").onclick = (e) => { e.preventDefault(); $("howto").classList.add("on"); };
 if (!localStorage.getItem("breach-howto")) $("howto").classList.add("on");
 document.addEventListener("keydown", (e) => {
   if ($("howto").classList.contains("on")) { if (e.key === "Enter" || e.key === "Escape") closeHowto(); return; }
@@ -271,8 +295,8 @@ export function watchPage(runId: string, voteUrl?: string) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>BREACH – watch</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #05071a; overflow: hidden; }
-  body { display: flex; align-items: center; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, #2a0f4a 0%, #05030f 100%); }
   ${STAGE_CSS}
 </style></head><body>
 <div class="stage" id="stage">
