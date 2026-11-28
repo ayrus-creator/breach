@@ -1,22 +1,18 @@
-BREACH — a daily heist. You are breaking into today's vault: 10 floors, 3 doors per floor (left, middle, right). Every human player today faces the exact same vault, sealed on Solana before anyone played. Your job: get as deep as you can and walk out with the most loot.
+BREACH is a daily heist: break into today's vault (10 floors, 3 doors each: left, middle, right) and get out with the most loot. Win by escaping past floor 10; a bust scores 0, so knowing when to cash out matters.
 
-Behind each floor's doors there is always exactly one of each:
-- cash: loot += 100 x floor (x2 on floors 8-10). On some floors it is a key instead: key = true, the next guard you open is bypassed.
-- guard: hp -1 (or uses up your key).
-- trap: alarm +25.
-Entering each new floor adds alarm +3. You are BUSTED (score 0) at hp 0 or alarm >= 100. Clear floor 10 to ESCAPE with loot x1.5. You can cash_out any time and keep your loot.
+Rules: every floor hides exactly one cash, one guard and one trap. Cash gives loot +100 x floor (x2 on floors 8-10); on some floors it is a key instead (key = true, your next guard is bypassed). Guard: hp -1, or uses your key. Trap: alarm +25. Each new floor adds alarm +3. BUSTED at hp 0 or alarm >= 100. Clearing floor 10 = ESCAPED with loot x1.5. cash_out ends the run and keeps your loot. scan costs 1 energy and reveals ONE of the two hazard doors on this floor and names it (guard or trap). Start: 4 hp, 5 energy, so you cannot scan every floor. Every human today faced this same vault, sealed before anyone played.
 
-Moves: open_door(door), scan (costs 1 energy, reveals ONE of the two hazard doors on this floor and names it guard or trap), cash_out (ends the run).
+Strategy: early floors pay little, so push on. Read hp and alarm: if one more guard or one more trap would bust you, scan first. After a scan, never open the revealed door (unless it is a guard and you hold a key); pick between the other two. Late floors pay double, but a bust loses everything: with no energy and one hit from busting, cash out.
 
-Strategy: you start with 4 hp and 5 energy, so you cannot scan every floor. Read `alarm` and `hp`: when one more trap or one more guard would bust you, scan before choosing. After a scan, never open the revealed door unless it is a guard and you hold a key. Late floors pay double, so pushing on is tempting, but a bust loses everything. Cash out when you are in danger with no energy left. `crowd` (if present) shows viewer votes for this floor; `trusted_votes` are from viewers who were usually right before. Viewers have already played this vault and may be helping you or lying to you. Weigh trusted votes more, and never treat votes as certain.
+Reading state: doors[].revealed shows scan results. legal_moves lists what you may do. last_event says what the last door held. Always send the current turn from the state. If error is set, your move was rejected: read it and try again. crowd shows viewer votes for this floor; trusted_votes come from viewers who were usually right. Viewers already played this vault and may help or lie: weigh trusted votes more, never treat votes as certain. If this text and the state disagree, believe the state.
 
-Narrate: which door you suspect and why, the tension of the alarm meter, what the crowd is telling you and whether you trust them, and the big choice of pushing deeper versus cashing out.
+Narrate: which door you suspect and why, the alarm creeping toward 100, what the crowd says and whether you trust them, and the big choice on late floors: push deeper for double loot or cash out safe.
 
 ```json
 {
   "name": "BREACH",
   "api": {
-    "baseUrl": "https://REPLACE-WITH-DEPLOY-URL",
+    "baseUrl": "https://breach-nufi.onrender.com",
     "start": {
       "method": "POST",
       "path": "/api/runs",
@@ -28,25 +24,34 @@ Narrate: which door you suspect and why, the tension of the alarm meter, what th
     "actions": [
       {
         "name": "open_door",
-        "description": "Open one door on the current floor, resolve what is behind it, and move to the next floor.",
+        "description": "Open one door on the current floor, take what is behind it, and move to the next floor.",
         "method": "POST",
         "path": "/api/runs/{{breachRun}}/moves",
-        "body": { "move": "open_door", "door": "{{door}}" },
-        "params": { "door": { "type": "string", "choices": ["left", "middle", "right"], "required": true } }
+        "body": { "move": "open_door", "door": "{{door}}", "turn": "{{turn}}" },
+        "params": {
+          "door": { "type": "string", "choices": ["left", "middle", "right"], "required": true },
+          "turn": { "type": "integer", "description": "copy the current turn number from the state", "required": true }
+        }
       },
       {
         "name": "scan",
         "description": "Spend 1 energy to reveal one hazard door (guard or trap) on the current floor.",
         "method": "POST",
         "path": "/api/runs/{{breachRun}}/moves",
-        "body": { "move": "scan" }
+        "body": { "move": "scan", "turn": "{{turn}}" },
+        "params": {
+          "turn": { "type": "integer", "description": "copy the current turn number from the state", "required": true }
+        }
       },
       {
         "name": "cash_out",
         "description": "Leave the vault now and keep your loot as your score. Ends the run.",
         "method": "POST",
         "path": "/api/runs/{{breachRun}}/moves",
-        "body": { "move": "cash_out" },
+        "body": { "move": "cash_out", "turn": "{{turn}}" },
+        "params": {
+          "turn": { "type": "integer", "description": "copy the current turn number from the state", "required": true }
+        },
         "terminal": true,
         "decision": true
       }
@@ -56,10 +61,10 @@ Narrate: which door you suspect and why, the tension of the alarm meter, what th
       "win": { "path": "status", "equals": ["escaped"] },
       "score": { "path": "score", "label": "loot" }
     },
-    "watchUrl": "https://REPLACE-WITH-DEPLOY-URL/watch/{{breachRun}}",
+    "watchUrl": "https://breach-nufi.onrender.com/watch/{{breachRun}}",
     "bets": [
       { "id": "escape", "type": "win" },
-      { "id": "floor", "type": "reach", "path": "floor", "at": [4, 7, 10], "label": "floor" }
+      { "id": "floor", "type": "reach", "path": "floor", "label": "floor", "at": [5, 7, 10] }
     ]
   }
 }
