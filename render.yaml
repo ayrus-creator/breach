@@ -1,0 +1,15 @@
+# Render Blueprint for the BREACH API. https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: breach
+    runtime: node
+    plan: free
+    rootDir: server
+    # --include=dev: TypeScript (a devDependency) is needed to compile.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
