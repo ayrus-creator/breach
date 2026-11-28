@@ -10,7 +10,10 @@
     "dev": "node --env-file-if-exists=.env --import tsx src/server.ts",
     "start": "node dist/server.js",
     "build": "tsc -p tsconfig.build.json",
-    "test:supabase": "node --env-file=.env node_modules/vitest/vitest.mjs run test/store.test.ts"
+    "test:supabase": "node --env-file=.env node_modules/vitest/vitest.mjs run test/store.test.ts",
+    "reveal": "node --env-file-if-exists=.env --import tsx src/tools/reveal.ts",
+    "verify": "node --import tsx src/tools/verify.ts",
+    "chain:init": "node --env-file-if-exists=.env --import tsx src/tools/init.ts"
   },
   "keywords": [],
   "type": "module",

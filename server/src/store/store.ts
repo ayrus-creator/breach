@@ -21,6 +21,8 @@ export interface Store {
   /** Create the day if missing (first caller wins) and return it. */
   getOrCreateDay(day: number, make: () => DayRecord): Promise<DayRecord>;
   getDay(day: number): Promise<DayRecord | null>;
+  /** After the day: the seed is public (and checked on-chain by reveal_day). */
+  markRevealed(day: number): Promise<void>;
 
   createRun(rec: RunRecord): Promise<void>;
   getRun(runId: string): Promise<RunRecord | null>;

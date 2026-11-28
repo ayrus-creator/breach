@@ -18,6 +18,11 @@ export class MemoryStore implements Store {
     return d ? structuredClone(d) : null;
   }
 
+  async markRevealed(day: number) {
+    const d = this.days.get(day);
+    if (d) d.revealed = true;
+  }
+
   async createRun(rec: RunRecord) {
     if (this.runs.has(rec.run.run_id)) throw new Error("run id already exists");
     this.runs.set(rec.run.run_id, structuredClone(rec));

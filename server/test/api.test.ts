@@ -318,3 +318,21 @@ describe("Solana wiring (fake chain)", () => {
     } finally { console.error = err; }
   });
 });
+
+describe("replay endpoint", () => {
+  it("hides the move log until the day is revealed, then it replays to the same score", async () => {
+    const store = new MemoryStore();
+    const app = createApp({ store, today: () => 20261127, makeSeed: () => "cd".repeat(32) });
+    const post = (path: string, body: unknown, tok?: string) => app.request(path, { method: "POST", headers: { "Content-Type": "application/json", ...(tok ? { Authorization: "Bearer " + tok } : {}) }, body: JSON.stringify(body) });
+    const s = await (await post("/api/runs", { player: "v" })).json();
+    await post(`/api/runs/${s.run_id}/moves`, { move: "scan" }, s.play_token);
+    await post(`/api/runs/${s.run_id}/moves`, { move: "open_door", door: "middle" }, s.play_token);
+    const end = await (await post(`/api/runs/${s.run_id}/moves`, { move: "cash_out" }, s.play_token)).json();
+    expect((await app.request(`/api/runs/${s.run_id}/replay`)).status).toBe(403);
+    await store.markRevealed(20261127);
+    const pub = await (await app.request(`/api/runs/${s.run_id}/replay`)).json();
+    expect(pub.moves_hash).toBe(end.result.moves_hash);
+    const again = replay({ run_id: s.run_id, player: "v", mode: "human", day: 20261127, seed: pub.seed }, pub.moves);
+    expect([again.score, again.status]).toEqual([end.score, end.status]);
+  });
+});

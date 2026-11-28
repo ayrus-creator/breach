@@ -190,6 +190,17 @@ export function createApp(opts: AppOptions) {
     return c.json(await stateJson(res.run));
   });
 
+  // Move log for independent checking. Only after the run's day is revealed: earlier it would leak today's doors.
+  app.get("/api/runs/:id/replay", async (c) => {
+    const rec = await loadRun(c.req.param("id"));
+    if (!rec) return c.json({ error: "No run with that id." }, 404);
+    const day = await store.getDay(rec.run.day);
+    if (!day?.revealed) return c.json({ error: "Moves are published after this vault's seed is revealed." }, 403);
+    const r = rec.run;
+    return c.json({ run_id: r.run_id, player: r.player, mode: r.mode, day: r.day, seed: day.seed, moves: r.moves,
+      moves_hash: movesHash(r.moves), status: r.status, score: r.score, floors_cleared: r.floors_cleared, receipt_tx: r.receipt_tx ?? null });
+  });
+
   // Viewer vote (Byte runs only). Votes change what Byte knows, never what is behind the doors.
   app.post("/api/runs/:id/votes", async (c) => {
     const rec = await loadRun(c.req.param("id"));

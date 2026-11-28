@@ -73,6 +73,12 @@ export class BreachChain {
     return new BreachChain(new Connection(rpc, "confirmed"), auth, new PublicKey(env.BREACH_PROGRAM_ID?.trim() || DEFAULT_PROGRAM_ID), cluster);
   }
 
+  /** Read-only client (no key needed): for the public verify script. */
+  static async readOnly(rpc = DEFAULT_RPC, programId = DEFAULT_PROGRAM_ID) {
+    const cluster = rpc.includes("devnet") ? "devnet" : rpc.includes("mainnet") ? "mainnet-beta" : "custom";
+    return new BreachChain(new Connection(rpc, "confirmed"), await Keypair.generate(), new PublicKey(programId), cluster);
+  }
+
   get authority() { return this.auth.publicKey; }
   explorerTx(sig: string) { return `https://explorer.solana.com/tx/${sig}?cluster=${this.cluster}`; }
   explorerAccount(a: string) { return `https://explorer.solana.com/address/${a}?cluster=${this.cluster}`; }
@@ -132,6 +138,21 @@ export class BreachChain {
   async info(day: number) {
     const vault = (await this.dayPda(day)).toBase58();
     return { cluster: this.cluster, program_id: this.programId.toBase58(), vault_day: vault, explorer: this.explorerAccount(vault) };
+  }
+
+  /** RunReceipt account (for the verify script). */
+  async readReceipt(runId: string) {
+    const a = await this.conn.getAccountInfo(await this.runPda(runId));
+    if (!a) return null;
+    const d = a.data, v = new DataView(d.buffer, d.byteOffset);
+    let o = 8;
+    const str = () => { const n = v.getUint32(o, true); const s = new TextDecoder().decode(d.slice(o + 4, o + 4 + n)); o += 4 + n; return s; };
+    const run_id = str(); const day = v.getUint32(o, true); o += 4;
+    const player_kind = d[o++]; const player = str();
+    const moves_hash = Array.from(d.slice(o, o + 32), (x) => x.toString(16).padStart(2, "0")).join(""); o += 32;
+    const score = Number(v.getBigUint64(o, true)); o += 8;
+    const status = (["escaped", "cashed_out", "busted"] as const)[d[o++]]; const floors_cleared = d[o++];
+    return { run_id, day, player_kind, player, moves_hash, score, status, floors_cleared };
   }
 
   /** Raw VaultDay account (for the verify script). */

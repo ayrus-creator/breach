@@ -49,6 +49,10 @@ export class SupabaseStore implements Store {
     return (row as DayRecord | null) ?? null;
   }
 
+  async markRevealed(day: number) {
+    check(await this.db.from("days").update({ revealed: true }).eq("day", day), "mark revealed");
+  }
+
   async createRun(rec: RunRecord) {
     check(await this.db.from("runs").insert({ ...runRow(rec.run), token_hash: rec.token_hash }), "create run");
   }
