@@ -171,67 +171,97 @@ window.BreachScene = (function () {
     return hexRGB[hex];
   }
 
-  // ---------- THE PHANTOM: 32x32 (and 16x16 mini) silhouette with red/blue rim light and glowing eyes ----------
+  // ---------- THE PHANTOM: 32x32 (and 16x16 mini) silhouette, red/magenta + electric-blue rim light, glowing eyes ----------
+  // Hand-placed 32x32 pixel grid. k/d = near-black body, R/r/m = red-magenta rim light, B/b/c = electric blue, w/e = eyes.
+  const PH_ROWS = [
+    "...........kRrmrRk..............",
+    ".........kRrmrrRbcRrk...........",
+    "........kRmrRrmRRbcRmRk.........",
+    ".......kRmrRkRrmRRbcRmrRk.......",
+    "......kRmrRkRmrrRkRbcRrmRk......",
+    "......kRmrRmrRdddddkbcrmRk......",
+    ".....kRmrRmRkdddddddkRbcRk......",
+    ".....kRrmRBkdkkddkkdkRrbck......",
+    ".....kRmrRRkdwwddwwdkRrmRk......",
+    ".....kRrmRkkBddkddddkRmRk.......",
+    ".....kRmrRk.RddddddbkRRk........",
+    "......kRmrk..Rddddb...kRk.......",
+    "......kRrk....Rddb.....Rk.......",
+    ".......Rk.....bddk..............",
+    "..............bddk..............",
+    "..........kRrkdbbdkrRk..........",
+    "........krrRkkdbcdkkBbbk........",
+    ".......krRkkkkdcbdkkkkBbk.......",
+    "......kRkkkkkkdbBdkkkkkkBk......",
+    "......kRkkkkkkkdbdkkkkkkBk......",
+    "......kRkkkkkkkkdkkkkkkkBk......",
+    "......kRkkkkkkkkdkkkkkkkBk......",
+    "......kRkkkkkkkkdkkkkkkkBk......",
+    "......kRkkkkkkkkdkkkkkkkBk......",
+    "......kRkkkkkkkkdkkkkkkkBk......",
+    "......kRkkkkkkkkdkkkkkkkBk......",
+    ".....kRkkkkkkkkkdkkkkkkkkBk.....",
+    ".....kRkkkkkkkkkdkkkkkkkkBk.....",
+    "...........kkkk..kkkk...........",
+    "...........kkkk..kkkk...........",
+    "...........kkkk..kkkk...........",
+    "..........kkkkk..kkkkk..........",
+  ];
+  const PH_PAL = { k: "#0b0d1a", d: "#161a3a", R: "#8a1236", r: "#ff2d55", m: "#ff8aa8", B: "#1b3a9a", b: "#2f6bff", c: "#5aa0ff", w: "#ffffff", e: "#9fc3ff" };
+  // Variant of the hand-drawn grid: hair sway, blink, walk frame, reaching arm.
+  function phRows(sway, blink, walk, reach) {
+    const rows = PH_ROWS.slice();
+    if (sway) for (let y = 0; y < 5; y++) rows[y] = sway > 0 ? "." + rows[y].slice(0, 31) : rows[y].slice(1) + ".";
+    if (blink) rows[8] = rows[8].replace(/[we]/g, "d");
+    if (walk === 1 || walk === 3) {
+      const a = walk === 1;
+      rows[29] = a ? "..........kkkk....kkkk.........." : "............kkkk.kkkk...........";
+      rows[30] = a ? ".........kkkk......kkkk........." : "............kkkk..kkkk..........";
+      rows[31] = a ? "........kkkkk......kkkkk........" : "...........kkkkk..kkkkk.........";
+    }
+    if (reach) for (const y of [18, 19]) rows[y] = rows[y].slice(0, 26) + (y === 18 ? "kkkkBb" : "kkkkdk");
+    return rows;
+  }
+  // 16x16 mini: 2x2 blocks, brightest colour wins hair/rim, eyes placed by hand.
+  function phMini(rows) {
+    const rank = { w: 9, e: 0, c: 6, m: 5, r: 5, b: 4, B: 2, R: 3, d: 1, k: 1 };
+    const out = [];
+    for (let y = 0; y < 16; y++) {
+      let s = "";
+      for (let x = 0; x < 16; x++) {
+        const px = [rows[2 * y][2 * x], rows[2 * y][2 * x + 1], rows[2 * y + 1][2 * x], rows[2 * y + 1][2 * x + 1]];
+        const solid = px.filter((p) => p !== ".");
+        if (solid.length < 2) { s += "."; continue; }
+        let best = "k", cnt = {};
+        for (const p of solid) cnt[p] = (cnt[p] || 0) + 1;
+        let sc = -1;
+        for (const p in cnt) { const v = cnt[p] * 2 + (rank[p] || 0); if (v > sc) { sc = v; best = p; } }
+        s += best === "w" || best === "e" ? "d" : best;
+      }
+      out.push(s);
+    }
+    const eye = rows[8].indexOf("w") >= 0 ? "w" : "d";
+    out[4] = out[4].slice(0, 6) + "k" + eye + "dd" + eye + "k" + out[4].slice(12);
+    return out;
+  }
   const PH_CACHE = {};
   function phantom(N, sway, blink, walk, reach, tint) {
     const key = N + ":" + sway + ":" + (blink ? 1 : 0) + ":" + walk + ":" + (reach ? 1 : 0) + ":" + (tint || "");
     if (PH_CACHE[key]) return PH_CACHE[key];
+    let rows = phRows(sway, blink, walk, reach);
+    if (N === 16) rows = phMini(rows);
     const c = document.createElement("canvas"); c.width = N; c.height = N;
     const g = c.getContext("2d");
-    const keep = X; X = g;
-    const k = N / 32, S = (v) => v * k;
-    const P = (pts) => pts.map((p) => [S(p[0]), S(p[1])]);
-    const SIL = "#0b0d1a", SH = "#141833";
-    const s = sway;
-    // big wavy swept-back hair
-    oval(S(16), S(8), S(8.5), S(5.5), SIL);
-    const spikes = [
-      [[6, 11], [0 + s, 6], [9, 7]], [[7, 8], [2 + s, 1], [12, 4]], [[11, 5], [10 + s, 0], [16, 3]],
-      [[15, 3], [21 + s, 0], [21, 5]], [[19, 4], [28 + s, 1], [24, 7]], [[23, 6], [31 + s, 6], [25, 10]],
-      [[24, 9], [30 + s, 12], [24, 14]], [[8, 9], [2 + s, 13], [8, 14]],
-    ];
-    for (const sp of spikes) poly(P(sp), SIL);
-    // face (no features but the eyes), fringe over the forehead
-    oval(S(16), S(10.5), S(4.5), S(4.5), SH);
-    oval(S(16), S(7), S(6), S(2.5), SIL);
-    // neck, high collar, long coat
-    R(S(14), S(14), S(4), S(2), SIL);
-    poly(P([[7, 18], [11, 15], [21, 15], [25, 18], [26, 28], [6, 28]]), SIL);
-    poly(P([[10, 16], [12, 12], [15, 16]]), SIL);
-    poly(P([[22, 16], [20, 12], [17, 16]]), SIL);
-    poly(P([[10, 19], [22, 19], [23, 28], [9, 28]]), SH);
-    R(S(15.5), S(16), Math.max(1, S(1)), S(12), SIL);
-    if (reach) poly(P([[23, 18], [31, 16], [31, 19], [23, 22]]), SIL);
-    // legs
-    const lo = [0, -2, 0, 2][walk < 0 ? 0 : walk];
-    R(S(11 + lo), S(28), S(3), S(4) - (walk === 1 ? S(1) : 0), SIL);
-    R(S(18 - lo), S(28), S(3), S(4) - (walk === 3 ? S(1) : 0), SIL);
-    X = keep;
-    // rim light: red/magenta from the left, electric blue from the right (hair + shoulders bright, coat faint)
-    const im = g.getImageData(0, 0, N, N), d = im.data, out = new Uint8ClampedArray(d);
-    const op = (x, y) => x >= 0 && y >= 0 && x < N && y < N && d[(y * N + x) * 4 + 3] > 0;
-    const set = (x, y, hex) => { const i = (y * N + x) * 4, v = rgbOf(hex); out[i] = v[0]; out[i + 1] = v[1]; out[i + 2] = v[2]; out[i + 3] = 255; };
-    const top = S(19), hair = S(14);
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      if (!op(x, y)) continue;
-      const up = y < top;
-      if (!op(x - 1, y)) set(x, y, up ? "#ff2d55" : "#4a1030");
-      else if (!op(x + 1, y)) set(x, y, up ? (y < hair && (x + y) % 3 === 0 ? "#5aa0ff" : "#2f6bff") : "#162c78");
-      else if (up && !op(x, y - 1)) set(x, y, x < N / 2 ? "#ff2d55" : "#5aa0ff");
-      else if (N >= 32 && up && !op(x - 2, y)) set(x, y, "#7a1234");
-      else if (N >= 32 && up && !op(x + 2, y)) set(x, y, "#1b3a9a");
-    }
-    if (tint) {
-      const tv = rgbOf(tint);
-      for (let i = 0; i < out.length; i += 4) if (out[i + 3]) { out[i] = (out[i] + tv[0] * 1.3) / 2.3; out[i + 1] = (out[i + 1] + tv[1] * 1.3) / 2.3; out[i + 2] = (out[i + 2] + tv[2] * 1.3) / 2.3; }
-    }
-    im.data.set(out);
-    g.putImageData(im, 0, 0);
-    // two glowing white eyes
-    const ew = Math.max(1, Math.round(S(2))), ey = Math.round(S(10));
-    g.fillStyle = blink ? "#232a55" : "#ffffff";
-    g.fillRect(Math.round(S(12.5)), ey, ew, blink ? 1 : Math.max(1, Math.round(S(1.5))));
-    g.fillRect(Math.round(S(17.5)), ey, ew, blink ? 1 : Math.max(1, Math.round(S(1.5))));
+    const tv = tint ? rgbOf(tint) : null;
+    rows.forEach((row, y) => {
+      for (let x = 0; x < row.length; x++) {
+        const p = row[x];
+        if (p === ".") continue;
+        let col = PH_PAL[p];
+        if (tv && p !== "w") { const v = rgbOf(col); col = "rgb(" + Math.round((v[0] + tv[0] * 1.3) / 2.3) + "," + Math.round((v[1] + tv[1] * 1.3) / 2.3) + "," + Math.round((v[2] + tv[2] * 1.3) / 2.3) + ")"; }
+        g.fillStyle = col; g.fillRect(x, y, 1, 1);
+      }
+    });
     PH_CACHE[key] = c;
     return c;
   }
@@ -250,7 +280,7 @@ window.BreachScene = (function () {
     const keep = X; X = ctx;
     oval(cx + (D >= 32 ? 3 : 1), feetY, D * 0.55, Math.max(1, D / 14), "rgba(140,185,255,0.13)"); // the eyes light the floor
     ctx.drawImage(img, x, y, D, D);
-    if (!blink) glow(cx, y + Math.round(D * 0.33), Math.max(3, D / 4), "120,170,255", 0.28);
+    if (!blink) glow(cx, y + Math.round(D * 0.27), Math.max(3, D / 5), "120,170,255", 0.3);
     if (act === "laser" && Math.floor(actK * 14) % 2) for (let i = 0; i < D; i += 3) R(x, y + i, D, 1, "rgba(90,160,255,0.35)");
     if (act === "hit") { const a = 0.5 * (1 - actK); R(x - 2, y - 2, D + 4, D + 4, "rgba(255,30,60," + a.toFixed(2) + ")"); }
     if (act === "cash" || act === "key") {
