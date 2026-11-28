@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { newRun, applyMove, publicState, replay, legalMoves, danger, type Run } from "../src/engine/engine.js";
+import { newRun, applyMove, publicState, replay, legalMoves, danger, advice, type Run } from "../src/engine/engine.js";
+import { simulate } from "../src/sim/sim.js";
 import { floorLayout, vaultLayout, newSeed, seedHash } from "../src/engine/layout.js";
 import { RULES, DOORS, type Door, type Content } from "../src/engine/rules.js";
 
@@ -246,5 +247,38 @@ describe("danger read-out (next_floor_alarm, continuing_busts_you, warning)", ()
       }
       expect(danger(run)).toEqual({ next_floor_alarm: null, continuing_busts_you: false, warning: null });
     }
+  });
+});
+
+describe("advice (the BREACH.md strategy in one line)", () => {
+  const at = (patch: Partial<Run>) => ({ ...newRun(opts), ...patch });
+  const trapEdge = RULES.alarmLimit - RULES.alarmPerTrap - RULES.alarmPerFloorEntered; // a trap here busts you
+
+  it("floors 1-4 are cheap: just pick a door (the old too-cautious spot: floor 2, alarm 3)", () => {
+    expect(advice(at({ floor: 2, alarm: 3, loot: 100 }))).toBe("safe floor — just pick a door");
+    expect(publicState(at({ floor: 2, alarm: 3 })).advice).toBe("safe floor — just pick a door");
+  });
+  it("danger with a scan left: scan before choosing (even on early floors at hp 1 / high alarm)", () => {
+    expect(advice(at({ floor: 2, hp: 1 }))).toBe("one more hit busts you — scan before choosing");
+    expect(advice(at({ floor: 6, alarm: trapEdge }))).toBe("one more hit busts you — scan before choosing");
+  });
+  it("no scans: cash out on floor 8+ or when two doors could bust you; one deadly door on 5-7 = keep climbing", () => {
+    expect(advice(at({ floor: 8, alarm: trapEdge, energy: 0 }))).toMatch(/cash out/);
+    expect(advice(at({ floor: 6, alarm: trapEdge, hp: 1, energy: 0 }))).toMatch(/cash out/);
+    expect(advice(at({ floor: 6, alarm: trapEdge, energy: 0 }))).toMatch(/keep climbing/);
+  });
+  it("every door busts you: cash out now; finished runs get no advice", () => {
+    expect(advice(at({ floor: 5, alarm: RULES.alarmLimit - 1 }))).toMatch(/cash out now/);
+    expect(advice({ ...newRun(opts), status: "escaped" })).toBeNull();
+  });
+  it("calm late floors: pick a door and save scans (never cash out while safe)", () => {
+    expect(advice(at({ floor: 6, alarm: 20 }))).toBe("no deadly door yet — pick a door, save scans for danger");
+  });
+  it("a bot that only follows advice escapes ~30-40% of random vaults and rarely busts", () => {
+    const r = simulate("strategy", 3000, 7);
+    const esc = parseFloat(r.escaped), bust = parseFloat(r.busted);
+    expect(esc).toBeGreaterThanOrEqual(27);
+    expect(esc).toBeLessThanOrEqual(42);
+    expect(bust).toBeLessThan(10);
   });
 });

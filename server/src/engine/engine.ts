@@ -110,6 +110,34 @@ export function danger(run: Run): Danger {
   return { next_floor_alarm, continuing_busts_you, warning: parts.length ? parts.join(" ") : null };
 }
 
+/**
+ * One short line of advice for the current floor, in plain words, following the BREACH.md strategy:
+ * floors 1-4 are cheap (just pick a door), scans are for danger, cash out only when a door you can't rule out
+ * would bust you, no scan is left, and either two doors could bust you or you are on floor 8+.
+ * The "strategy" sim bot plays by this line alone (escapes ~31% of random vaults).
+ */
+export function advice(run: Run): string | null {
+  if (run.status !== "playing") return null;
+  const last = run.floor === RULES.maxFloors;
+  const entry = last ? 0 : RULES.alarmPerFloorEntered;
+  if (!last && run.alarm + entry >= RULES.alarmLimit) return "every door busts you — cash out now";
+  const canScan = legalMoves(run).includes("scan");
+  const known = (c: Content) => DOORS.some((x) => run.revealed[x] === c);
+  const trapDeadly = run.alarm + RULES.alarmPerTrap + entry >= RULES.alarmLimit && !known("trap");
+  const guardDeadly = run.hp <= 1 && !run.key && !known("guard");
+  const deadly = (trapDeadly ? 1 : 0) + (guardDeadly ? 1 : 0);
+  if (deadly) {
+    if (canScan) return "one more hit busts you — scan before choosing";
+    if (deadly >= 2 || run.floor >= RULES.bonusFloorsFrom) return "one more hit busts you and no scans left — cash out";
+    return "only one door here can bust you (1 in 3) and no scans left — keep climbing";
+  }
+  const bad = DOORS.find((x) => run.revealed[x] === "trap" || (run.revealed[x] === "guard" && !run.key));
+  if (run.floor <= 4) return bad ? `safe floor — just avoid the ${bad} door` : "safe floor — just pick a door";
+  if (bad) return `the ${bad} door is a known hazard — pick one of the other two`;
+  if (last) return "last floor — pick a door and escape for loot x" + RULES.escapeMultiplier;
+  return canScan ? "no deadly door yet — pick a door, save scans for danger" : "no scans left — pick a door and keep climbing";
+}
+
 export const movesHash = (moves: string[]) => sha256Hex(moves.join(","));
 
 /** Apply one move. Never throws for bad input: returns the unchanged run plus an error sentence. */
@@ -209,6 +237,7 @@ export function publicState(run: Run, extra: { crowd?: unknown; receipt_tx?: str
     alarm: run.alarm,
     alarm_limit: RULES.alarmLimit,
     ...danger(run),
+    advice: advice(run),
     key: run.key,
     loot: run.loot,
     score: run.score,

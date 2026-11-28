@@ -31,4 +31,15 @@ export const cashoutBot: Bot = (s, rand) => {
   return carefulBot(s, rand);
 };
 
-export const BOTS = { random: randomBot, careful: carefulBot, cashout: cashoutBot };
+/** Doors we have not seen a hazard behind (a known guard counts as safe only if we hold a key). */
+const notBad = (s: State) => s.doors.filter((d) => d.revealed === null || (d.revealed === "guard" && s.key)).map((d) => d.door as Door);
+
+/** Plays by the state's `advice` line alone (the BREACH.md strategy): scan / cash out when it says so, else pick a door. */
+export const strategyBot: Bot = (s, rand) => {
+  const a = s.advice ?? "";
+  if (/cash out/.test(a) && s.loot > 0) return { move: "cash_out" };
+  if (/scan before choosing/.test(a) && s.legal_moves.includes("scan")) return { move: "scan" };
+  return { move: "open_door", door: pick(notBad(s), rand) };
+};
+
+export const BOTS = { random: randomBot, careful: carefulBot, cashout: cashoutBot, strategy: strategyBot };
