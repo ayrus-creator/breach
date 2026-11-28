@@ -228,6 +228,16 @@ describe("pages", () => {
     expect(html).not.toContain("</script><b>");
   });
 
+  it("sound is on /play only, made with Web Audio (no audio files), with a remembered toggle", async () => {
+    const play = await (await fetch(`${base}/play`)).text();
+    const watch = await (await fetch(`${base}/watch/x`)).text();
+    expect(play).toContain("AudioContext");
+    expect(play).toContain('id="snd"');
+    expect(play).toContain("breach-sound");
+    expect(watch).not.toMatch(/AudioContext|BreachSound/);
+    expect(play).not.toMatch(/\.(mp3|wav|ogg)\b/);
+  });
+
   it("play page is served as html", async () => {
     const res = await fetch(`${base}/play`);
     expect(res.headers.get("content-type")).toMatch(/^text\/html/);

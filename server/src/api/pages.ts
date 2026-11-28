@@ -2,6 +2,7 @@
 // Rule numbers come from rules.ts, so the how-to box and cash preview never drift from the engine.
 import { RULES } from "../engine/rules.js";
 import { SCENE_JS } from "./scene.js";
+import { SOUND_JS } from "./sound.js";
 import QRCode from "qrcode";
 
 /** QR code as rows of "1"/"0" so the scene can draw it as real pixels. */
@@ -97,6 +98,7 @@ export function playPage() {
   .thief { display: flex; align-items: center; gap: 8px; background: #0d0a24; border: 2px solid #ff4fa8; box-shadow: 0 0 14px #ff4fa844; padding: 6px 8px; }
   .thief label { color: #ff4fa8; font-weight: bold; letter-spacing: 2px; font-size: .85em; white-space: nowrap; }
   .thief input { font: inherit; flex: 1; min-width: 0; padding: 7px 8px; background: #05040f; color: #fff; border: 1px solid #5a2a7a; text-transform: uppercase; }
+  .snd { font: inherit; font-size: 1.1em; background: #05040f; border: 1px solid #5a2a7a; color: #fff; padding: 4px 8px; cursor: pointer; }
   .close { border: 2px solid #3ff0ff; box-shadow: 0 0 18px #3ff0ff44; }
   .close canvas { width: 100%; cursor: pointer; }
   #receipt { position: absolute; display: none; }
@@ -126,7 +128,7 @@ export function playPage() {
 <div class="app">
   <div class="wrap" id="wrap"><div class="stage" id="stage"><canvas id="scene" width="640" height="360" aria-label="BREACH: the Phantom climbs Argent Tower"></canvas><a id="receipt" target="_blank" rel="noopener" aria-label="Run receipt on Solana explorer"></a></div></div>
   <div class="side">
-    <div class="thief"><label for="thief">THIEF NAME</label><input id="thief" maxlength="32" placeholder="THE PHANTOM" autocomplete="nickname"></div>
+    <div class="thief"><label for="thief">THIEF NAME</label><input id="thief" maxlength="32" placeholder="THE PHANTOM" autocomplete="nickname"><button class="snd" id="snd" aria-label="Sound on/off">🔊</button></div>
     <div class="close"><canvas id="closeup" width="204" height="152" aria-label="Close-up of the current floor: click a door"></canvas></div>
     <div id="game" style="display:none">
       <div class="doors3" id="doors">
@@ -157,6 +159,7 @@ export function playPage() {
 </div></div>
 <script>
 ${SCENE_JS}
+${SOUND_JS}
 const $ = (id) => document.getElementById(id);
 const CLUSTER = ${js(cluster())};
 let run = null, token = null, busy = false;
@@ -173,6 +176,11 @@ function fit() {
 }
 addEventListener("resize", fit); fit();
 $("devBtn").onclick = () => $("raw").classList.toggle("on");
+// Sound (play page only): starts on the first click/keypress, toggle remembered in localStorage.
+const paintSnd = () => { $("snd").textContent = BreachSound.isOn() ? "🔊" : "🔇"; };
+paintSnd();
+$("snd").onclick = (e) => { e.stopPropagation(); BreachSound.setOn(!BreachSound.isOn()); paintSnd(); };
+for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => BreachSound.gesture(), true);
 const scene = BreachScene.create($("scene"), { side: "keys", closeup: $("closeup"), link: $("receipt"), cluster: CLUSTER,
   name: (s) => (s.player && s.player !== "anon" ? s.player : thiefName()),
   idle: "STARTING YOUR HEIST...", onDoor: (d) => move({ move: "open_door", door: d }) });
@@ -183,6 +191,7 @@ const END = {
 };
 function render(s) {
   if (!s || !Array.isArray(s.doors)) { $("err").textContent = (s && s.error) || "Something went wrong."; return; }
+  BreachSound.state(run, s);
   run = s;
   scene.update(s);
   $("game").style.display = "";
