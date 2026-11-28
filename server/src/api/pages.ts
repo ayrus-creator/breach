@@ -176,7 +176,8 @@ function fit() {
 }
 addEventListener("resize", fit); fit();
 $("devBtn").onclick = () => $("raw").classList.toggle("on");
-// Sound (play page only): starts on the first click/keypress, toggle remembered in localStorage.
+// Sound: starts on the first click/keypress, toggle remembered in localStorage, ?mute=1 starts muted. Music at 15%.
+BreachSound.setMusic(0.15);
 const paintSnd = () => { $("snd").textContent = BreachSound.isOn() ? "🔊" : "🔇"; };
 paintSnd();
 $("snd").onclick = (e) => { e.stopPropagation(); BreachSound.setOn(!BreachSound.isOn()); paintSnd(); };
@@ -295,7 +296,7 @@ const STAGE_CSS = `
 `;
 
 /**
- * Spectator page for Byte's iframe. Watch-only, no login, no audio; polls every second, even when the tab is hidden.
+ * Spectator page for Byte's iframe. Watch-only, no login; quiet music (8%, under Byte's voice) + effects, ?mute=1; polls every second, even when the tab is hidden.
  * The whole frame is one pixel-art canvas (scene.ts). Byte's avatar covers the bottom-left 30% x 30%, so the
  * scene only draws background there (AVATAR_ZONE); the floor close-up is top-left, crowd/QR/HUD on the right.
  * The hidden #warning / #crowd text mirrors the canvas for screen readers.
@@ -307,22 +308,35 @@ export function watchPage(runId: string, voteUrl?: string) {
   html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
   body { display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, #2a0f4a 0%, #05030f 100%); }
   ${STAGE_CSS}
+  .snd { position: absolute; right: 0.6%; bottom: 1%; font-size: clamp(10px, 2.2vmin, 18px); background: #05040fcc; border: 1px solid #5a2a7a; color: #fff; padding: 2px 6px; cursor: pointer; opacity: .7; }
+  .snd:hover { opacity: 1; }
 </style></head><body>
 <div class="stage" id="stage">
+  <button class="snd" id="snd" aria-label="Sound on/off">🔊</button>
   <canvas id="scene" width="640" height="360" aria-label="BREACH live: the Phantom robs Argent Tower"></canvas>
   <a id="receipt" target="_blank" rel="noopener" style="position:absolute;display:none" aria-label="Run receipt on Solana explorer"></a>
   <div class="sr" aria-live="polite"><span id="status">Loading…</span> <span id="warning"></span> <span id="crowd"></span></div>
 </div>
 <script>
 ${SCENE_JS}
+${SOUND_JS}
 const RUN_ID = ${js(runId)};
 const $ = (id) => document.getElementById(id);
+// Sound: music at 8% so Byte's voice stays on top; tries to start at once, else on the first click.
+BreachSound.setMusic(0.08);
+const paintSnd = () => { $("snd").textContent = BreachSound.isOn() ? "🔊" : "🔇"; };
+paintSnd();
+$("snd").onclick = (e) => { e.stopPropagation(); BreachSound.setOn(!BreachSound.isOn()); paintSnd(); };
+for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => BreachSound.gesture(), true);
+BreachSound.autostart();
+let last = null;
 const scene = BreachScene.create($("scene"), { side: "crowd", live: true, link: $("receipt"), cluster: ${js(cluster())}, qr: ${js(voteUrl ? qrRows(voteUrl) : null)} });
 async function tick() {
   try {
     const r = await fetch("/api/runs/" + encodeURIComponent(RUN_ID));
     const s = await r.json();
     if (!r.ok) { $("status").textContent = s.error || "Run not found."; return; }
+    BreachSound.state(last, s); last = s;
     scene.update(s);
     $("status").textContent = s.player + ", floor " + s.floor + "/" + s.max_floors + ", " + s.status + ", loot " + s.loot + ", alarm " + s.alarm + ".";
     $("warning").textContent = s.warning || "";

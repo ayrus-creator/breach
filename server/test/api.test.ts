@@ -228,14 +228,19 @@ describe("pages", () => {
     expect(html).not.toContain("</script><b>");
   });
 
-  it("sound is on /play only, made with Web Audio (no audio files), with a remembered toggle", async () => {
+  it("sound on /play and /watch: Web Audio only (no audio files), remembered toggle, ?mute=1, quieter music on /watch", async () => {
     const play = await (await fetch(`${base}/play`)).text();
     const watch = await (await fetch(`${base}/watch/x`)).text();
-    expect(play).toContain("AudioContext");
-    expect(play).toContain('id="snd"');
-    expect(play).toContain("breach-sound");
-    expect(watch).not.toMatch(/AudioContext|BreachSound/);
-    expect(play).not.toMatch(/\.(mp3|wav|ogg)\b/);
+    for (const html of [play, watch]) {
+      expect(html).toContain("AudioContext");
+      expect(html).toContain('id="snd"');
+      expect(html).toContain("breach-sound");
+      expect(html).toContain("mute=1");
+      expect(html).not.toMatch(/\.(mp3|wav|ogg)\b/);
+      expect(html).not.toMatch(/rain\.connect|rain sound/i);
+    }
+    expect(play).toContain("BreachSound.setMusic(0.15)");
+    expect(watch).toContain("BreachSound.setMusic(0.08)");
   });
 
   it("play page is served as html", async () => {
