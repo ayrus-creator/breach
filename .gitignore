@@ -4,3 +4,5 @@ dist/
 *.keypair.json
 target/
 .anchor/
+CLAUDE.md
+HANDOFF.md
