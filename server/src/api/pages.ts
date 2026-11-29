@@ -81,7 +81,7 @@ const cluster = () => (process.env.SOLANA_RPC_URL ?? "").includes("mainnet") ? "
  */
 export function playPage() {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>BREACH – Phantom vs Argent Tower</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>BREACH – the Thief vs Argent Tower</title>
 <style>${BASE_CSS}
   ${PX_CSS}
   html, body { height: 100%; }
@@ -126,9 +126,9 @@ export function playPage() {
   }
 </style></head><body>
 <div class="app">
-  <div class="wrap" id="wrap"><div class="stage" id="stage"><canvas id="scene" width="640" height="360" aria-label="BREACH: the Phantom climbs Argent Tower"></canvas><a id="receipt" target="_blank" rel="noopener" aria-label="Run receipt on Solana explorer"></a></div></div>
+  <div class="wrap" id="wrap"><div class="stage" id="stage"><canvas id="scene" width="640" height="360" aria-label="BREACH: the Thief climbs Argent Tower"></canvas><a id="receipt" target="_blank" rel="noopener" aria-label="Run receipt on Solana explorer"></a></div></div>
   <div class="side">
-    <div class="thief"><label for="thief">THIEF NAME</label><input id="thief" maxlength="32" placeholder="THE PHANTOM" autocomplete="nickname"><button class="snd" id="snd" aria-label="Sound on/off">🔊</button></div>
+    <div class="thief"><label for="thief">THIEF NAME</label><input id="thief" maxlength="32" placeholder="THE THIEF" autocomplete="nickname"><button class="snd" id="snd" aria-label="Sound on/off">🔊</button></div>
     <div class="close"><canvas id="closeup" width="204" height="152" aria-label="Close-up of the current floor: click a door"></canvas></div>
     <div id="game" style="display:none">
       <div class="doors3" id="doors">
@@ -313,7 +313,7 @@ export function watchPage(runId: string, voteUrl?: string) {
 </style></head><body>
 <div class="stage" id="stage">
   <button class="snd" id="snd" aria-label="Sound on/off">🔊</button>
-  <canvas id="scene" width="640" height="360" aria-label="BREACH live: the Phantom robs Argent Tower"></canvas>
+  <canvas id="scene" width="640" height="360" aria-label="BREACH live: the Thief robs Argent Tower"></canvas>
   <a id="receipt" target="_blank" rel="noopener" style="position:absolute;display:none" aria-label="Run receipt on Solana explorer"></a>
   <div class="sr" aria-live="polite"><span id="status">Loading…</span> <span id="warning"></span> <span id="crowd"></span></div>
 </div>

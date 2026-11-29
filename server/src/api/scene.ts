@@ -1,5 +1,5 @@
-// BREACH pixel-art scene: "PHANTOM vs ARGENT TOWER". A neon cyberpunk night city, a 10-floor corporate bank tower
-// cut open like a dollhouse, the Phantom (a silhouette thief with glowing eyes), police drones and the HUD.
+// BREACH pixel-art scene: "THIEF vs ARGENT TOWER". A neon cyberpunk night city, a 10-floor corporate bank tower
+// cut open like a dollhouse, the Thief (a cartoon burglar with a growing "$" sack), police drones and the HUD.
 // Everything is drawn in code on a 640x360 canvas (16:9) and scaled up with crisp pixels. No image files, our own art.
 // The client code below is plain browser JS inside String.raw, so it must not use backticks or "${".
 // Byte draws its avatar over the bottom-left 30% x 30% of the frame, so nothing but background goes there.
@@ -171,260 +171,339 @@ window.BreachScene = (function () {
     return hexRGB[hex];
   }
 
-  // ---------- THE PHANTOM: 32x32 (and 16x16 mini) silhouette, red/magenta + electric-blue rim light, glowing eyes ----------
-  // Hand-placed 32x32 pixel grid. k/d = near-black body, R/r/m = red-magenta rim light, B/b/c = electric blue, w/e = eyes.
-  const PH_ROWS = [
-    "...........kRrmrRk..............",
-    ".........kRrmrrRbcRrk...........",
-    "........kRmrRrmRRbcRmRk.........",
-    ".......kRmrRkRrmRRbcRmrRk.......",
-    "......kRmrRkRmrrRkRbcRrmRk......",
-    "......kRmrRmrRdddddkbcrmRk......",
-    ".....kRmrRmRkdddddddkRbcRk......",
-    ".....kRrmRBkdkkddkkdkRrbck......",
-    ".....kRmrRRkdwwddwwdkRrmRk......",
-    ".....kRrmRkkBddkddddkRmRk.......",
-    ".....kRmrRk.RddddddbkRRk........",
-    "......kRmrk..Rddddb...kRk.......",
-    "......kRrk....Rddb.....Rk.......",
-    ".......Rk.....bddk..............",
-    "..............bddk..............",
-    "..........kRrkdbbdkrRk..........",
-    "........krrRkkdbcdkkBbbk........",
-    ".......krRkkkkdcbdkkkkBbk.......",
-    "......kRkkkkkkdbBdkkkkkkBk......",
-    "......kRkkkkkkkdbdkkkkkkBk......",
-    "......kRkkkkkkkkdkkkkkkkBk......",
-    "......kRkkkkkkkkdkkkkkkkBk......",
-    "......kRkkkkkkkkdkkkkkkkBk......",
-    "......kRkkkkkkkkdkkkkkkkBk......",
-    "......kRkkkkkkkkdkkkkkkkBk......",
-    "......kRkkkkkkkkdkkkkkkkBk......",
-    ".....kRkkkkkkkkkdkkkkkkkkBk.....",
-    ".....kRkkkkkkkkkdkkkkkkkkBk.....",
-    "...........kkkk..kkkk...........",
-    "...........kkkk..kkkk...........",
-    "...........kkkk..kkkk...........",
-    "..........kkkkk..kkkkk..........",
-  ];
-  const PH_PAL = { k: "#0b0d1a", d: "#161a3a", R: "#8a1236", r: "#ff2d55", m: "#ff8aa8", B: "#1b3a9a", b: "#2f6bff", c: "#5aa0ff", w: "#ffffff", e: "#9fc3ff" };
-  // Variant of the hand-drawn grid: hair sway, blink, walk frame, reaching arm.
-  function phRows(sway, blink, walk, reach) {
-    const rows = PH_ROWS.slice();
-    if (sway) for (let y = 0; y < 5; y++) rows[y] = sway > 0 ? "." + rows[y].slice(0, 31) : rows[y].slice(1) + ".";
-    if (blink) rows[8] = rows[8].replace(/[we]/g, "d");
-    if (walk === 1 || walk === 3) {
-      const a = walk === 1;
-      rows[29] = a ? "..........kkkk....kkkk.........." : "............kkkk.kkkk...........";
-      rows[30] = a ? ".........kkkk......kkkk........." : "............kkkk..kkkk..........";
-      rows[31] = a ? "........kkkkk......kkkkk........" : "...........kkkkk..kkkkk.........";
-    }
-    if (reach) for (const y of [18, 19]) rows[y] = rows[y].slice(0, 26) + (y === 18 ? "kkkkBb" : "kkkkdk");
-    return rows;
+  // ---------- THE THIEF: our own pixel-art cartoon burglar ----------
+  // Striped prison shirt, domino mask, black beanie, stubble, cheeky grin and a brown "$" money sack that grows with
+  // the loot (0 empty, 1 small, 2 medium, 3 bulging with gold chips). Two sizes: a 64x64 close-up and a 16px-tall mini
+  // for the tower rooms. Each pose is drawn once with integer rects, outlined, rim-lit purple (left) / cyan (right), cached.
+  const TH = {
+    out: "#140c1e", skin: "#f0bf96", skinD: "#c88a66", stub: "#b48a72", wht: "#eceff8", blk: "#1b1c2a",
+    pant: "#2a2f48", pantD: "#1a1d30", shoe: "#0c0c12", shoeH: "#3a3a52", hat: "#15151e", hatH: "#2e2e40",
+    hair: "#24160e", mask: "#07070b", eye: "#ffffff", sack: "#8e5c2e", sackD: "#5c3a1a", sackH: "#b98048",
+    rope: "#e0b870", print: "#f6e4b4", gold: "#ffd23f", goldL: "#fff1a8", goldD: "#b07a10", card: "#3ff0ff",
+    cardD: "#1a9fb0", cuff: "#cfd6e6", mouth: "#5a1020",
+  };
+  const RIM_L = [180, 77, 255], RIM_R = [63, 240, 255];
+  const DOLLAR5 = ["..#..", ".####", "#.#..", ".###.", "..#.#", "####.", "..#.."];
+  const DOLLAR3 = [".#.", "###", "#..", "###", "..#", "###", ".#."];
+  function glyph(rows, x, y, c) { rows.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] === "#") R(x + i, y + j, 1, 1, c); }); }
+  // Loot -> sack size.
+  const sackLevel = (loot) => (loot <= 0 ? 0 : loot < 400 ? 1 : loot < 1500 ? 2 : 3);
+
+  // What each action looks like (discrete frames, so every pose can be cached).
+  function thiefPose(act, t, k, sack) {
+    const p = { legs: "stand", f: 0, arm: "down", face: "grin", hat: "on", sack: sack, sdy: 0, bx: 0, by: 0, hx: 0, look: 0, floor: 0, card: 0 };
+    if (act === "idle") { p.sdy = Math.sin(t * 3.2) > 0.2 ? -1 : 0; if (t % 4.2 < 0.14) p.face = "blink"; }
+    else if (act === "walk") { p.legs = "tip"; p.f = Math.floor(t * 8) % 4; p.by = p.f % 2 ? -1 : 0; p.arm = "sneak"; p.sdy = p.f % 2; p.look = p.f < 2 ? -1 : 1; }
+    else if (act === "run") { p.legs = "run"; p.f = Math.floor(t * 10) % 2; p.by = -1; p.arm = p.f ? "swingF" : "swingB"; p.sdy = p.f ? -1 : 1; p.look = 1; }
+    else if (act === "jump") { p.legs = "jump"; p.arm = "up"; p.sdy = -1; }
+    else if (act === "ride") { p.arm = Math.floor(t * 4) % 2 ? "up" : "wave"; p.sdy = Math.sin(t * 6) > 0 ? -1 : 0; }
+    else if (act === "reach") { p.legs = "tip"; p.arm = "peek"; p.hx = 1; p.look = 1; p.face = "peek"; }
+    else if (act === "cash") { const s = Math.floor(k * 6) % 2; p.arm = s ? "stuff2" : "stuff1"; p.face = "smug"; p.sdy = s; }
+    else if (act === "key") { p.arm = "up"; p.card = 1; p.face = "smug"; }
+    else if (act === "hit") { p.arm = "guard"; p.face = "wince"; p.bx = k < 0.3 ? -2 : -1; p.by = 1; }
+    else if (act === "laser") { const on = Math.floor(k * 14) % 2; p.arm = "stiff"; p.face = "shock"; p.hat = "pop"; p.by = on ? -1 : 0; p.legs = on ? "zap" : "stand"; }
+    else if (act === "handsup") { p.arm = "handsup"; p.face = "shock"; p.floor = 1; }
+    else if (act === "cuffed") { p.arm = "cuffed"; p.face = "sad"; p.floor = 1; p.by = 1; }
+    return p;
   }
-  // 16x16 mini: 2x2 blocks, brightest colour wins hair/rim, eyes placed by hand.
-  function phMini(rows) {
-    const rank = { w: 9, e: 0, c: 6, m: 5, r: 5, b: 4, B: 2, R: 3, d: 1, k: 1 };
-    const out = [];
-    for (let y = 0; y < 16; y++) {
-      let s = "";
-      for (let x = 0; x < 16; x++) {
-        const px = [rows[2 * y][2 * x], rows[2 * y][2 * x + 1], rows[2 * y + 1][2 * x], rows[2 * y + 1][2 * x + 1]];
-        const solid = px.filter((p) => p !== ".");
-        if (solid.length < 2) { s += "."; continue; }
-        let best = "k", cnt = {};
-        for (const p of solid) cnt[p] = (cnt[p] || 0) + 1;
-        let sc = -1;
-        for (const p in cnt) { const v = cnt[p] * 2 + (rank[p] || 0); if (v > sc) { sc = v; best = p; } }
-        s += best === "w" || best === "e" ? "d" : best;
+
+  // Dark outline around the silhouette; its left edges glow purple and its right edges cyan (plus a softer inner rim).
+  function rimLight(c, a) {
+    const g = c.getContext("2d"), w = c.width, h = c.height;
+    const im = g.getImageData(0, 0, w, h), d = im.data;
+    const on = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) on[i] = d[i * 4 + 3] > 0 ? 1 : 0;
+    const S = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : on[y * w + x]);
+    const o = rgbOf(TH.out);
+    const mix = (i, base, rim, k) => { for (let j = 0; j < 3; j++) d[i + j] = Math.round(base[j] * (1 - k) + rim[j] * k); d[i + 3] = 255; };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (!S(x, y)) {
+        if (S(x + 1, y)) mix(i, o, RIM_L, a);
+        else if (S(x - 1, y)) mix(i, o, RIM_R, a);
+        else if (S(x, y + 1) || S(x, y - 1)) mix(i, o, x < w / 2 ? RIM_L : RIM_R, a * 0.45);
+      } else {
+        const px = [d[i], d[i + 1], d[i + 2]];
+        if (!S(x - 1, y)) mix(i, px, RIM_L, a * 0.4);
+        else if (!S(x + 1, y)) mix(i, px, RIM_R, a * 0.4);
       }
-      out.push(s);
     }
-    const eye = rows[8].indexOf("w") >= 0 ? "w" : "d";
-    out[4] = out[4].slice(0, 6) + "k" + eye + "dd" + eye + "k" + out[4].slice(12);
-    return out;
+    g.putImageData(im, 0, 0);
   }
-  // Big Phantom: smooth vector drawing on a 48x64 design grid, rendered at height HT (close-up room).
-  function phantomHD(HT, sway, blink, walk, reach) {
-    const k = HT / 64, cw = Math.ceil(56 * k);
-    const c = document.createElement("canvas"); c.width = cw; c.height = HT;
-    const g = c.getContext("2d");
-    g.translate((cw - 48 * k) / 2, 0); g.scale(k, k);
-    g.lineCap = "round"; g.lineJoin = "round";
-    const lit = (col, blur) => { g.shadowColor = col; g.shadowBlur = blur * k; };
-    const noLit = () => { g.shadowBlur = 0; };
-    const path = (f) => { g.beginPath(); f(); };
-    const sw = sway * 0.9;
-    // legs
-    const lo = [0, -2.5, 0, 2.5][walk < 0 ? 0 : walk];
-    g.fillStyle = "#06070f";
-    g.fillRect(16.5 + lo, 52, 6, 12); g.fillRect(25.5 - lo, 52, 6, 12);
-    g.fillStyle = "#3a0d20"; g.fillRect(16.5 + lo, 52, 1, 11);
-    g.fillStyle = "#14286a"; g.fillRect(30.5 - lo, 52, 1, 11);
-    // reaching arm (behind the coat edge)
-    if (reach) {
-      path(() => { g.moveTo(38, 39); g.quadraticCurveTo(46, 36, 54, 35); });
-      g.strokeStyle = "#0b0d1a"; g.lineWidth = 4.5; g.stroke();
-      lit("#2f6bff", 4); g.strokeStyle = "#2f6bff"; g.lineWidth = 0.9;
-      path(() => { g.moveTo(39, 37); g.quadraticCurveTo(46, 34, 54, 33); }); g.stroke(); noLit();
+
+  // Close-up Thief: 64x64, body centred on x 31.5, feet on the bottom row.
+  function thiefBig(p) {
+    const c = document.createElement("canvas"); c.width = 64; c.height = 64;
+    const keep = X; X = c.getContext("2d");
+    const bx = p.bx, by = p.by;
+    const stripe = (y) => (((y - by - 28) >> 1) & 1 ? TH.blk : TH.wht);
+    function limb(x0, y0, x1, y1) {
+      const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
+      for (let i = 0; i <= n; i++) {
+        const x = Math.round(x0 + ((x1 - x0) * i) / n), y = Math.round(y0 + ((y1 - y0) * i) / n);
+        for (let yy = y - 1; yy <= y + 1; yy++) R(x - 1, yy, 3, 1, stripe(yy));
+      }
     }
-    // long dark coat
-    const hem = walk === 1 ? 1.2 : walk === 3 ? -1.2 : 0;
-    const coat = () => { g.moveTo(16, 32); g.quadraticCurveTo(8, 33, 6, 40); g.lineTo(4 + hem, 57); g.quadraticCurveTo(24, 60, 44 + hem, 57); g.lineTo(42, 40); g.quadraticCurveTo(40, 33, 32, 32); g.closePath(); };
-    const cg = g.createLinearGradient(0, 32, 0, 58); cg.addColorStop(0, "#161a3a"); cg.addColorStop(1, "#090a16");
-    path(coat); g.fillStyle = cg; g.fill();
-    // folds + lapels
-    g.strokeStyle = "#1e2350"; g.lineWidth = 0.6;
-    path(() => { g.moveTo(24, 44); g.lineTo(24, 58); }); g.stroke();
-    path(() => { g.moveTo(12, 42); g.lineTo(11, 56); g.moveTo(36, 42); g.lineTo(37, 56); }); g.stroke();
-    // rim light: red/magenta on the left, electric blue on the right, brightest on the shoulders
-    lit("#ff2d55", 5); g.strokeStyle = "#ff2d55"; g.lineWidth = 1.3;
-    path(() => { g.moveTo(17, 32.3); g.quadraticCurveTo(8.5, 33.2, 6.4, 40); g.lineTo(4.5 + hem, 56.5); }); g.stroke();
-    g.strokeStyle = "#ff8aa8"; g.lineWidth = 0.6;
-    path(() => { g.moveTo(15, 32.6); g.quadraticCurveTo(9.5, 33.6, 7.6, 38); }); g.stroke();
-    lit("#2f6bff", 5); g.strokeStyle = "#2f6bff"; g.lineWidth = 1.3;
-    path(() => { g.moveTo(31, 32.3); g.quadraticCurveTo(39.5, 33.2, 41.6, 40); g.lineTo(43.5 + hem, 56.5); }); g.stroke();
-    g.strokeStyle = "#8ac0ff"; g.lineWidth = 0.6;
-    path(() => { g.moveTo(33, 32.6); g.quadraticCurveTo(38.5, 33.6, 40.4, 38); }); g.stroke();
-    noLit();
-    // chest V lit blue
-    const vg = g.createLinearGradient(0, 32, 0, 45); vg.addColorStop(0, "#5aa0ff"); vg.addColorStop(1, "rgba(27,58,154,0)");
-    lit("#2f6bff", 6); path(() => { g.moveTo(20, 32); g.lineTo(24, 45); g.lineTo(28, 32); g.closePath(); }); g.fillStyle = vg; g.fill(); noLit();
-    g.strokeStyle = "#07080f"; g.lineWidth = 1.2;
-    path(() => { g.moveTo(19, 32.5); g.lineTo(23.6, 45); g.moveTo(29, 32.5); g.lineTo(24.4, 45); }); g.stroke();
-    // neck
-    g.fillStyle = "#0e1026"; g.fillRect(20.5, 24, 7, 9.5);
-    lit("#2f6bff", 4); g.strokeStyle = "#3a7bff"; g.lineWidth = 1;
-    path(() => { g.moveTo(21, 25); g.lineTo(21.4, 33); }); g.stroke(); noLit();
-    // long narrow face
-    const face = () => { g.moveTo(17, 14); g.quadraticCurveTo(17, 7.5, 24, 7.5); g.quadraticCurveTo(31, 7.5, 31, 14); g.lineTo(30.4, 22); g.quadraticCurveTo(29, 29, 24, 30); g.quadraticCurveTo(19, 29, 17.6, 22); g.closePath(); };
-    const fg = g.createRadialGradient(19, 21, 1, 24, 18, 12); fg.addColorStop(0, "#1d2a66"); fg.addColorStop(0.5, "#12152f"); fg.addColorStop(1, "#0b0d1a");
-    path(face); g.fillStyle = fg; g.fill();
-    lit("#ff2d55", 4); g.strokeStyle = "#ff2d55"; g.lineWidth = 0.8;
-    path(() => { g.moveTo(17.5, 17); g.lineTo(17.9, 22.5); g.quadraticCurveTo(19.4, 28, 23, 29.6); }); g.stroke(); noLit();
-    g.strokeStyle = "#1c2350"; g.lineWidth = 0.7;
-    path(() => { g.moveTo(24.2, 17); g.lineTo(24.8, 22.5); g.lineTo(23.6, 23.2); }); g.stroke();
-    // glowing almond eyes
-    const eye = (cx, cy, dir) => {
-      if (blink) { g.strokeStyle = "#3a4a8a"; g.lineWidth = 0.6; path(() => { g.moveTo(cx - 2.2, cy + 0.3); g.lineTo(cx + 2.2, cy - 0.1 * dir); }); g.stroke(); return; }
-      path(() => { g.moveTo(cx - 2.3 * dir, cy + 0.4); g.quadraticCurveTo(cx, cy - 1.5, cx + 2.3 * dir, cy - 0.5); g.quadraticCurveTo(cx, cy + 1.2, cx - 2.3 * dir, cy + 0.4); g.closePath(); });
-      lit("#9fc3ff", 6); g.fillStyle = "#ffffff"; g.fill(); g.fill(); noLit();
+    function arm(sx, sy, ex, ey, hx, hy) {
+      limb(sx + bx, sy + by, ex + bx, ey + by); limb(ex + bx, ey + by, hx + bx, hy + by);
+      R(hx + bx - 1, hy + by - 1, 3, 3, TH.skin); R(hx + bx - 1, hy + by + 1, 3, 1, TH.skinD);
+    }
+    function sackBody(cx, cy, lvl) {
+      const rx = [3, 5, 7, 9][lvl], ry = [5, 6, 8, 10][lvl];
+      oval(cx, cy, rx + 1, ry + 1, TH.out);
+      oval(cx, cy, rx, ry, TH.sackD);
+      oval(cx - 1, cy - 1, rx - 1, ry - 1, TH.sack);
+      oval(cx - Math.ceil(rx / 2), cy - Math.ceil(ry / 2), Math.max(1, rx >> 2), Math.max(1, ry >> 2), TH.sackH);
+      if (lvl === 0) glyph(DOLLAR3, cx - 2, cy - 3, TH.print); else glyph(DOLLAR5, cx - 3, cy - 3, TH.print);
+      return ry;
+    }
+    function sackTop(nx, ny, lvl) {
+      if (lvl === 3) { // gold chips peeking out
+        R(nx - 4, ny - 4, 4, 3, TH.goldD); R(nx - 4, ny - 4, 4, 2, TH.gold); R(nx - 3, ny - 4, 2, 1, TH.goldL);
+        R(nx + 1, ny - 5, 4, 3, TH.goldD); R(nx + 1, ny - 5, 4, 2, TH.gold); R(nx + 2, ny - 5, 1, 1, "#ffffff");
+      }
+      R(nx - 2, ny - 3, 5, 3, TH.sackD); R(nx - 1, ny - 3, 3, 2, TH.sack); // the gathered cloth above the knot
+      R(nx - 2, ny, 5, 1, TH.rope);
+    }
+    // sack carried over the shoulder, behind the body
+    const NX = 42 + bx, NY = 26 + by;
+    if (!p.floor) { const ry = [5, 6, 8, 10][p.sack]; sackBody(NX + [3, 5, 7, 9][p.sack] - 1, NY + ry + 2 + p.sdy, p.sack); sackTop(NX, NY + p.sdy, p.sack); }
+    // legs: per leg x shift, lift (foot raised) and tiptoe
+    let L = [0, 0, 0], Rr = [0, 0, 0];
+    if (p.legs === "tip") { L = p.f === 1 ? [-1, 4, 1] : [0, 0, 1]; Rr = p.f === 3 ? [1, 4, 1] : [0, 0, 1]; }
+    else if (p.legs === "run") { L = p.f ? [-3, 0, 0] : [-1, 6, 1]; Rr = p.f ? [1, 6, 1] : [3, 0, 0]; }
+    else if (p.legs === "jump") { L = [-2, 6, 1]; Rr = [2, 6, 1]; }
+    else if (p.legs === "zap") { L = [-2, 0, 0]; Rr = [2, 0, 0]; }
+    const hip = 47 + by;
+    function leg(x, s, left) {
+      const lx = x + s[0], top = 60 - s[1];
+      R(lx, hip, 7, top - hip, TH.pant); R(left ? lx : lx + 6, hip, 1, top - hip, TH.pantD);
+      if (s[2]) { R(lx, top, 7, 3, TH.shoe); R(left ? lx : lx + 2, top + 3, 5, 1, TH.shoe); R(lx + 1, top, 3, 1, TH.shoeH); }
+      else { R(left ? lx - 2 : lx, top, 9, 4, TH.shoe); R(left ? lx - 1 : lx + 5, top, 3, 1, TH.shoeH); }
+    }
+    leg(24, L, true); leg(33, Rr, false);
+    R(24 + bx, hip, 16, 4, TH.pant); R(31 + bx, hip + 1, 2, 3, TH.pantD);
+    // striped shirt, collar, belt
+    const T0 = 28 + by;
+    for (let y = T0; y <= 44 + by; y++) {
+      const a = y === T0 ? 25 : y === T0 + 1 ? 23 : 22, b = y === T0 ? 38 : y === T0 + 1 ? 40 : 41;
+      R(a + bx, y, b - a + 1, 1, stripe(y));
+    }
+    R(39 + bx, T0 + 2, 3, 15, "rgba(0,0,20,0.22)");
+    R(29 + bx, T0, 6, 1, TH.skin); R(30 + bx, T0 + 1, 4, 1, TH.skin); R(31 + bx, T0 + 2, 2, 1, TH.skin);
+    R(22 + bx, 45 + by, 20, 2, TH.shoe); R(30 + bx, 45 + by, 4, 2, TH.gold); R(31 + bx, 45 + by, 2, 1, TH.goldD);
+    // head
+    const HX = bx + p.hx, HY = by + (p.face === "sad" ? 1 : 0);
+    const H = (x, y, w, h, col) => R(x + HX, y + HY, w, h, col);
+    H(29, 25, 6, 4, TH.skin); H(29, 27, 6, 1, TH.skinD);
+    H(26, 10, 12, 1, TH.skin); H(25, 11, 14, 13, TH.skin); H(26, 24, 12, 1, TH.skin); H(28, 25, 8, 1, TH.skin);
+    H(37, 14, 2, 10, TH.skinD); H(24, 16, 1, 4, TH.skin); H(39, 16, 1, 4, TH.skinD);
+    for (let y = 20; y <= 25; y++) for (let x = 25; x <= 38; x++) {
+      const inF = y <= 23 ? true : y === 24 ? x >= 26 && x <= 37 : x >= 28 && x <= 35;
+      if (inF && (x + y) % 2 === 0) H(x, y, 1, 1, TH.stub);
+    }
+    H(31, 19, 2, 2, TH.skinD); H(31, 19, 1, 1, "#f8d4b0");
+    // mouth
+    const mouth = {
+      grin: [[28, 21, 1, 1, TH.out], [36, 20, 1, 1, TH.out], [35, 21, 1, 1, TH.out], [29, 22, 1, 1, TH.out], [30, 22, 5, 1, "#ffffff"], [35, 22, 1, 1, TH.out], [30, 23, 5, 1, TH.out]],
+      peek: [[31, 22, 4, 1, TH.out], [35, 21, 1, 1, TH.out]],
+      wince: [[28, 21, 8, 1, TH.out], [28, 22, 8, 1, "#ffffff"], [30, 22, 1, 1, TH.out], [33, 22, 1, 1, TH.out], [28, 23, 8, 1, TH.out]],
+      shock: [[31, 21, 2, 1, TH.out], [30, 22, 1, 2, TH.out], [31, 22, 2, 2, TH.mouth], [33, 22, 1, 2, TH.out], [31, 24, 2, 1, TH.out]],
+      sad: [[30, 22, 4, 1, TH.out], [29, 23, 1, 1, TH.out], [34, 23, 1, 1, TH.out]],
+    }[p.face === "smug" || p.face === "blink" ? "grin" : p.face];
+    for (const m of mouth) H(m[0], m[1], m[2], m[3], m[4]);
+    // domino mask with eye holes + the knot tails
+    H(25, 15, 14, 1, TH.mask); H(24, 16, 16, 2, TH.mask); H(25, 18, 6, 1, TH.mask); H(33, 18, 6, 1, TH.mask);
+    H(21, 15, 3, 1, TH.mask); H(20, 17, 4, 1, TH.mask);
+    for (const ex of [27, 34]) {
+      const px = ex + 1 + p.look;
+      if (p.face === "blink") { H(ex, 17, 3, 1, TH.skinD); }
+      else if (p.face === "wince") { H(ex, 16, 3, 2, TH.skin); H(ex, 17, 3, 1, TH.out); H(ex === 27 ? 29 : 34, 16, 1, 1, TH.out); }
+      else if (p.face === "shock") { H(ex, 15, 3, 3, TH.eye); H(ex + 1, 16, 1, 1, TH.out); }
+      else if (p.face === "smug") { H(ex, 17, 3, 1, TH.eye); H(px, 17, 1, 1, TH.out); }
+      else if (p.face === "sad") { H(ex, 16, 3, 2, TH.eye); H(ex + 1, 17, 1, 1, TH.out); }
+      else { H(ex, 16, 3, 2, TH.eye); H(px, 16, 1, 2, TH.out); }
+    }
+    // beanie (popped up by the laser, hair standing on end)
+    const hy = p.hat === "pop" ? -4 : 0;
+    if (p.hat === "pop") {
+      H(25, 12, 14, 2, TH.hair);
+      for (let x = 25; x <= 38; x += 2) H(x, 6 + ((x >> 1) % 2), 1, 7, TH.hair);
+    } else { H(25, 14, 1, 2, TH.hair); H(38, 14, 1, 2, TH.hair); }
+    H(28, 4 + hy, 8, 1, TH.hat); H(26, 5 + hy, 12, 1, TH.hat); H(25, 6 + hy, 14, 4, TH.hat);
+    H(28, 5 + hy, 3, 1, TH.hatH); H(26, 6 + hy, 2, 2, TH.hatH);
+    H(24, 10 + hy, 16, 4, TH.hat);
+    for (let x = 25; x <= 39; x += 2) H(x, 10 + hy, 1, 4, TH.hatH);
+    // arms: [elbow x, y, hand x, y] from the shoulders at (23, 30) and (40, 30)
+    const FREE = {
+      down: [20, 37, 21, 44], sneak: [19, 35, 24, 33], up: [20, 22, 21, 12], wave: [17, 24, 14, 16],
+      stuff1: [17, 33, 15, 27], stuff2: [27, 31, 38, 25], peek: [19, 27, 26, 14], guard: [20, 27, 28, 20],
+      stiff: [17, 29, 11, 27], swingF: [19, 36, 16, 31], swingB: [22, 38, 24, 44],
     };
-    eye(20.6, 18.4, -1); eye(27.4, 18.4, 1);
-    // big soft swept-back hair: dark mass, then glowing strands
-    const hg = g.createLinearGradient(9, 0, 44, 0);
-    hg.addColorStop(0, "#8a1034"); hg.addColorStop(0.45, "#4a0c2c"); hg.addColorStop(0.72, "#221656"); hg.addColorStop(1, "#141c48");
-    g.fillStyle = hg;
-    const mass = () => { g.moveTo(16.5, 22); g.bezierCurveTo(7, 18, 6, 5, 14, 1.5); g.bezierCurveTo(21, -1, 34 + sw, -1, 41 + sw, 3); g.bezierCurveTo(47 + sw, 7, 47, 16, 41.5, 21); g.bezierCurveTo(39, 14, 35, 11.5, 31, 11.5); g.bezierCurveTo(27, 9.5, 21, 9.5, 18, 12.5); g.bezierCurveTo(16.5, 15, 16.5, 18, 17, 22); g.closePath(); };
-    path(mass); g.fill();
-    const lobes = [[11.5, 19, 5.2], [10.6, 25, 4.4], [12.2, 30.5, 3.2], [41, 17, 3.8], [41.8, 22.5, 2.8]];
-    for (const o of lobes) { path(() => g.arc(o[0], o[1], o[2], 0, 6.29)); g.fill(); }
-    // glowing outline of the hair: red on the left, blue on the right
-    const og = g.createLinearGradient(8, 0, 46, 0);
-    og.addColorStop(0, "#ff2d55"); og.addColorStop(0.55, "#ff4f8a"); og.addColorStop(0.7, "#5aa0ff"); og.addColorStop(1, "#2f6bff");
-    lit("#ff2d55", 5); g.strokeStyle = og; g.lineWidth = 1.1;
-    path(() => { g.moveTo(16.5, 22); g.bezierCurveTo(7, 18, 6, 5, 14, 1.5); g.bezierCurveTo(21, -1, 34 + sw, -1, 41 + sw, 3); g.bezierCurveTo(47 + sw, 7, 47, 16, 41.5, 21); }); g.stroke();
-    for (const o of lobes.slice(0, 3)) { path(() => g.arc(o[0], o[1], o[2], 1.6, 4.9)); g.strokeStyle = "#ff2d55"; g.stroke(); }
-    lit("#2f6bff", 5);
-    for (const o of lobes.slice(3)) { path(() => g.arc(o[0], o[1], o[2], -1.4, 1.5)); g.strokeStyle = "#2f6bff"; g.stroke(); }
-    noLit();
-    const strands = [
-      ["#6a0c2a", 3.2, [16, 7, 12.5, 10, 12.5, 15, 15, 19], [16.5, 21, 13, 23, 13.5, 27]],
-      ["#a0123e", 2.8, [18, 9.5, 21, 5.5, 26, 4.5, 30, 5], [33, 5.5, 35.5, 7.5, 36.5, 10]],
-      ["#5a0e36", 3.0, [20, 11, 24, 8.5, 29, 8.5, 32, 10]],
-      ["#1b3a9a", 2.6, [30, 10.5, 34, 11, 37, 13.5, 38, 17]],
-      ["#d01a48", 1.6, [10.5, 15, 9.5, 18, 11, 21, 10, 24]],
-      ["#ff2d55", 2.2, [15, 4, 9, 7, 8, 13, 11, 17], [13, 20, 9, 22, 10, 26], [11, 28, 13, 29, 13, 31.5]],
-      ["#ff7a9a", 1.3, [17, 6, 12, 9, 12, 14, 14, 17], [16, 20, 12, 22, 13, 25.5]],
-      ["#c0164a", 1.6, [14, 9, 10, 13, 11, 18, 13, 21], [14, 23, 10, 25, 11, 28]],
-      ["#ff2d55", 2.2, [17, 12, 18, 6, 24, 3, 31, 3], [35, 3, 38, 5, 40, 8]],
-      ["#ff8aa8", 1.1, [19, 10, 20, 4, 27, 1, 33, 1.5]],
-      ["#ff2d55", 1.6, [20, 11, 22, 7, 27, 5.5, 32, 6]],
-      ["#5aa0ff", 2.2, [24, 11, 27, 7, 31, 6, 35, 7], [38, 8, 40, 11, 41, 14]],
-      ["#2f6bff", 1.5, [27, 11, 30, 9, 34, 9, 37, 11], [39, 13, 40, 16, 39.5, 19]],
-      ["#9fd0ff", 0.7, [25, 10.5, 28, 7.2, 31, 6.6, 34, 7.2]],
-      ["#ff2d55", 1.4, [31, 11.5, 35, 12, 38, 15, 38, 19], [38, 21, 40, 22.5, 41.2, 21.5]],
-      ["#ff5a7a", 1.0, [18, 13, 16, 10, 15.5, 8, 16.5, 6]],
-    ];
-    for (const st of strands) {
-      lit(st[0], 4); g.strokeStyle = st[0]; g.lineWidth = st[1];
-      path(() => {
-        const p = st[2];
-        g.moveTo(p[0], p[1]); g.bezierCurveTo(p[2], p[3], p[4] + sw * 0.5, p[5], p[6] + sw, p[7]);
-        for (let i = 3; i < st.length; i++) { const q = st[i]; g.bezierCurveTo(q[0] + sw, q[1], q[2] + sw, q[3], q[4] + sw * 0.6, q[5]); }
-      });
-      g.stroke();
+    if (p.arm === "handsup") { arm(23, 30, 19, 22, 20, 12); arm(40, 30, 44, 22, 43, 12); }
+    else if (p.arm === "cuffed") {
+      arm(23, 30, 22, 38, 30, 43); arm(40, 30, 41, 38, 33, 43);
+      R(28 + bx, 42 + by, 7, 2, TH.cuff); R(31 + bx, 42 + by, 1, 2, TH.out); R(29 + bx, 42 + by, 1, 1, "#ffffff");
+    } else {
+      arm(40, 30, 45, 36, NX - 1, NY + 1 + p.sdy);
+      const a = FREE[p.arm];
+      arm(23, 30, a[0], a[1], a[2], a[3]);
+      const hx = a[2] + bx, hy2 = a[3] + by;
+      if (p.arm === "stuff1") { R(hx - 2, hy2 - 4, 4, 3, TH.goldD); R(hx - 2, hy2 - 4, 4, 2, TH.gold); R(hx - 1, hy2 - 4, 1, 1, TH.goldL); }
+      if (p.card) { R(hx - 4, hy2 - 8, 9, 6, TH.cardD); R(hx - 3, hy2 - 7, 7, 4, TH.card); R(hx - 2, hy2 - 6, 2, 2, TH.gold); R(hx + 1, hy2 - 5, 3, 1, TH.cardD); }
     }
-    noLit();
+    // dropped on the floor when busted
+    if (p.floor) {
+      const ry = [5, 6, 8, 10][p.sack], cx = 52, cy = 63 - ry;
+      sackBody(cx, cy, p.sack); sackTop(cx - 2, cy - ry, p.sack);
+    }
+    rimLight(c, 0.6);
+    X = keep;
     return c;
   }
-  const PH_CACHE = {};
-  // N = 16: the pixel mini for tower rooms. Any other N: the smooth Phantom, N pixels tall.
-  function phantom(N, sway, blink, walk, reach, tint) {
-    const key = N + ":" + sway + ":" + (blink ? 1 : 0) + ":" + walk + ":" + (reach ? 1 : 0) + ":" + (tint || "");
-    if (PH_CACHE[key]) return PH_CACHE[key];
-    let c;
-    if (N === 16) {
-      const rows = phMini(phRows(sway, blink, walk, reach));
-      c = document.createElement("canvas"); c.width = 16; c.height = 16;
-      const g = c.getContext("2d");
-      rows.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] !== ".") { g.fillStyle = PH_PAL[row[x]]; g.fillRect(x, y, 1, 1); } });
-    } else c = phantomHD(N, sway, blink, walk, reach);
+
+  // Mini Thief for the tower rooms: 16 px tall body in a 26x20 canvas (4 px headroom), body centred on x 12.5.
+  function thiefMini(p) {
+    const c = document.createElement("canvas"); c.width = 26; c.height = 20;
+    const keep = X; X = c.getContext("2d");
+    const bx = p.bx > 0 ? 1 : p.bx < 0 ? -1 : 0, by = p.by;
+    const U = (x, y, w, h, col) => R(x + bx, y + by, w, h, col);
+    const st = (y) => ((y & 1) ? TH.blk : TH.wht);
+    function sack(cx, cy, lvl) {
+      if (lvl === 0) { R(cx - 1, cy - 2, 2, 4, TH.sackD); R(cx - 1, cy - 2, 1, 3, TH.sack); return; }
+      const rx = [0, 2, 3, 4][lvl], ry = [0, 3, 4, 5][lvl];
+      oval(cx, cy, rx, ry, TH.sackD); oval(cx - 1, cy - 1, Math.max(1, rx - 1), ry - 1, TH.sack);
+      if (lvl === 3) glyph(DOLLAR3, cx - 1, cy - 3, TH.print); else R(cx, cy - 1, 1, 2, TH.print);
+    }
+    if (!p.floor) {
+      const lvl = p.sack, sx = [18, 19, 20, 21][lvl], sy = [9, 9, 10, 10][lvl];
+      sack(sx + bx, sy + by + p.sdy, lvl);
+      U(18, 5 + p.sdy, 1, 2, TH.sackD);
+      if (lvl === 3) { U(17, 4 + p.sdy, 2, 1, TH.gold); U(19, 3 + p.sdy, 2, 1, TH.gold); }
+    }
+    // legs + shoes
+    let L = [0, 0], Rr = [0, 0];
+    if (p.legs === "tip") { L = [0, p.f === 1 ? 1 : 0]; Rr = [0, p.f === 3 ? 1 : 0]; }
+    else if (p.legs === "run") { L = p.f ? [-1, 0] : [0, 2]; Rr = p.f ? [0, 2] : [1, 0]; }
+    else if (p.legs === "jump") { L = [-1, 2]; Rr = [1, 2]; }
+    else if (p.legs === "zap") { L = [-1, 0]; Rr = [1, 0]; }
+    const tip = p.legs === "tip";
+    R(9 + L[0], 14 + by, 3, 4 - L[1] - by, TH.pant); R(14 + Rr[0], 14 + by, 3, 4 - Rr[1] - by, TH.pant);
+    R(8 + L[0] + (tip ? 1 : 0), 18 - L[1], tip ? 3 : 4, 2, TH.shoe); R(14 + Rr[0], 18 - Rr[1], tip ? 3 : 4, 2, TH.shoe);
+    U(9, 14, 8, 1, TH.pant);
+    // shirt + belt
+    U(10, 8, 6, 1, st(8)); for (let y = 9; y <= 12; y++) U(9, y, 8, 1, st(y));
+    U(9, 13, 8, 1, TH.shoe); U(12, 13, 2, 1, TH.gold);
+    // head: beanie, mask, grin
+    const hy = p.hat === "pop" ? -2 : 0;
+    if (p.hat === "pop") { U(10, 5, 6, 1, TH.hair); U(10, 4, 1, 1, TH.hair); U(12, 4, 1, 1, TH.hair); U(14, 4, 1, 1, TH.hair); U(11, 3, 1, 1, TH.hair); U(13, 3, 1, 1, TH.hair); U(15, 3, 1, 1, TH.hair); }
+    U(10, 4 + hy, 6, 1, TH.hat); U(9, 5 + hy, 8, 1, TH.hatH);
+    U(10, 6, 6, 2, TH.skin); U(15, 6, 1, 2, TH.skinD);
+    U(9, 6, 8, 1, TH.mask);
+    const eye = p.face === "blink" || p.face === "wince" ? TH.mask : TH.eye;
+    U(11, 6, 1, 1, eye); U(14, 6, 1, 1, eye);
+    U(10, 7, 1, 1, TH.stub); U(15, 7, 1, 1, TH.stub);
+    if (p.face === "shock") U(12, 7, 2, 1, TH.mouth); else if (p.face === "sad") U(12, 7, 2, 1, TH.skinD);
+    else { U(12, 7, 2, 1, "#ffffff"); U(14, 7, 1, 1, TH.out); }
+    // arms
+    const A = (pts) => { pts.forEach((q, i) => U(q[0], q[1], 1, 1, i === pts.length - 1 ? TH.skin : st(q[1]))); };
+    const FREE = {
+      down: [[8, 9], [8, 10], [8, 11], [8, 12]], sneak: [[8, 9], [8, 10], [9, 11]], up: [[8, 8], [8, 7], [8, 6], [8, 5]],
+      wave: [[8, 8], [7, 7], [7, 6], [6, 5]], stuff1: [[8, 9], [7, 8], [6, 7]], stuff2: [[10, 9], [12, 8], [14, 8], [16, 7]],
+      peek: [[8, 8], [9, 7], [10, 5]], guard: [[8, 9], [9, 8], [10, 7]], stiff: [[8, 9], [7, 9], [6, 9], [5, 9]],
+      swingF: [[8, 9], [8, 10], [7, 11]], swingB: [[8, 9], [9, 10], [9, 12]],
+    };
+    if (p.arm === "handsup") { A([[8, 8], [8, 7], [8, 6], [8, 5]]); A([[17, 8], [17, 7], [17, 6], [17, 5]]); }
+    else if (p.arm === "cuffed") { A([[8, 9], [9, 10], [11, 12]]); A([[17, 9], [16, 10], [14, 12]]); U(12, 12, 2, 1, TH.cuff); }
+    else {
+      A([[17, 9], [17, 8], [17, 7 + p.sdy]]);
+      const a = FREE[p.arm]; A(a);
+      const h = a[a.length - 1];
+      if (p.arm === "stuff1") U(h[0] - 1, h[1] - 1, 2, 1, TH.gold);
+      if (p.card) { U(h[0] - 2, h[1] - 4, 5, 3, TH.cardD); U(h[0] - 1, h[1] - 3, 3, 1, TH.card); }
+    }
+    if (p.floor) sack(21, 20 - [2, 3, 4, 5][p.sack], p.sack);
+    rimLight(c, 0.7);
+    X = keep;
+    return c;
+  }
+
+  const TH_CACHE = {};
+  // N = 16: the tower mini. Anything else: the 64x64 close-up.
+  function thief(N, p, tint, ta) {
+    const key = N + "|" + [p.legs, p.f, p.arm, p.face, p.hat, p.sack, p.sdy, p.bx, p.by, p.hx, p.look, p.floor, p.card].join(",") + "|" + (tint || "") + ta;
+    if (TH_CACHE[key]) return TH_CACHE[key];
+    const c = N === 16 ? thiefMini(p) : thiefBig(p);
     if (tint) {
       const g = c.getContext("2d");
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.globalCompositeOperation = "source-atop"; g.globalAlpha = 0.55; g.fillStyle = tint; g.fillRect(0, 0, c.width, c.height);
+      g.globalCompositeOperation = "source-atop"; g.globalAlpha = ta; g.fillStyle = tint; g.fillRect(0, 0, c.width, c.height);
       g.globalCompositeOperation = "source-over"; g.globalAlpha = 1;
     }
-    PH_CACHE[key] = c;
+    TH_CACHE[key] = c;
     return c;
   }
-  // Draw the Phantom with feet at (cx, feetY). act: idle | walk | reach | hit | laser | cash | key
-  function drawPhantom(ctx, N, cx, feetY, t, act, actK) {
-    const sway = act === "walk" ? 1 : Math.round(Math.sin(t * 2.2));
-    const blink = act === "idle" && t % 4.2 < 0.14;
-    const walk = act === "walk" ? Math.floor(t * 8) % 4 : -1;
-    let tint = null;
-    if (act === "hit" && Math.floor(actK * 10) % 2 === 0) tint = "#ff2d55";
-    if (act === "laser" && Math.floor(actK * 14) % 2 === 0) tint = "#2f6bff";
-    const img = phantom(N, sway, blink, walk, act === "reach", tint);
-    const D = N, Wd = img.width;
-    const x = Math.round(cx - Wd / 2), y = Math.round(feetY - D);
+  function star5(x, y, big) {
+    if (!big) { R(x, y, 1, 1, "#ffe066"); return; }
+    R(x - 1, y, 3, 1, "#ffe066"); R(x, y - 1, 1, 3, "#ffe066"); R(x, y, 1, 1, "#ffffff");
+  }
+  // Draw the Thief with feet at (cx, feetY).
+  // act: idle | walk | reach | cash | key | hit | laser | run | jump | ride | handsup | cuffed. sack: 0..3
+  function drawThief(ctx, N, cx, feetY, t, act, actK, sack) {
+    const big = N !== 16, D = big ? 64 : 16;
+    const p = thiefPose(act, t, actK || 0, sack || 0);
+    let tint = null, ta = 0;
+    if (act === "hit" && Math.floor(actK * 10) % 2 === 0) { tint = "#ff2d55"; ta = 0.4; }
+    if (act === "laser" && Math.floor(actK * 14) % 2 === 0) { tint = "#2f6bff"; ta = 0.5; }
+    const siren = act === "handsup" || act === "cuffed";
+    if (siren) { tint = Math.floor(t * 4) % 2 ? "#ff2d55" : "#2f6bff"; ta = 0.22; }
+    const img = thief(N, p, tint, ta);
+    const x = Math.round(cx - img.width / 2), y = Math.round(feetY - img.height), top = feetY - D;
     const keep = X; X = ctx;
-    oval(cx + (D >= 32 ? 3 : 1), feetY, D * 0.42, Math.max(1, D / 18), "rgba(140,185,255,0.14)"); // the eyes light the floor
+    oval(cx, feetY, D * 0.36, Math.max(1, D / 20), "rgba(180,77,255,0.16)"); // neon spill on the floor
     ctx.drawImage(img, x, y);
-    if (!blink) glow(cx, y + Math.round(D * (N === 16 ? 0.27 : 0.29)), Math.max(3, D / 6), "120,170,255", 0.3);
-    if (act === "laser" && Math.floor(actK * 14) % 2) for (let i = 0; i < D; i += 3) R(x, y + i, Wd, 1, "rgba(90,160,255,0.35)");
-    if (act === "hit") glow(cx, y + D * 0.45, D * 0.45, "255,30,60", 0.35 * (1 - actK));
+    const s = big ? 1 : 0.25; // close-up offsets are in 64-grid units; the mini is a quarter of that
     if (act === "cash" || act === "key") {
-      const c = act === "cash" ? "#ffe066" : "#9ff6ff";
+      const col = act === "cash" ? "#ffe066" : "#9ff6ff";
+      const ox = act === "cash" ? 10 * s : -11 * s, oy = act === "cash" ? 38 * s : 55 * s;
+      if (act === "key") glow(cx + ox, feetY - oy, big ? 12 : 4, COL_RGB.key, 0.45);
       for (let i = 0; i < 11; i++) {
-        const a = i * 0.7 + actK * 5, rr = D * (0.3 + actK * 0.4);
-        const sx = cx + Math.cos(a) * rr, sy = y + D * 0.45 + Math.sin(a) * rr * 0.7 - actK * D * 0.3;
-        if (hh(i * 7 + Math.floor(t * 12)) > 0.35) { R(sx, sy, 1, 1, c); if (D >= 32) { R(sx - 1, sy, 3, 1, c); R(sx, sy - 1, 1, 3, c); } }
+        const a = i * 0.7 + actK * 5, rr = D * (0.12 + actK * 0.22);
+        const sx = cx + ox + Math.cos(a) * rr, sy = feetY - oy + Math.sin(a) * rr * 0.7 - actK * D * 0.12;
+        if (hh(i * 7 + Math.floor(t * 12)) > 0.35) { R(sx, sy, 1, 1, col); if (big) { R(sx - 1, sy, 3, 1, col); R(sx, sy - 1, 1, 3, col); } }
       }
+      if (act === "cash") { // a chip arcs from the open door into the sack
+        const q = (actK * 3) % 1, fx = cx - 22 * s + q * 32 * s, fy = feetY - 40 * s - Math.sin(q * Math.PI) * 14 * s;
+        if (big) chip(fx - 3, fy - 3); else R(fx, fy, 1, 1, "#ffd23f");
+      }
+    }
+    if (act === "hit") { // stars circling his head
+      for (let i = 0; i < 3; i++) {
+        const a = t * 6 + (i * 6.283) / 3;
+        star5(cx + Math.cos(a) * (big ? 13 : 5), top + (big ? 4 : 0) + Math.sin(a) * (big ? 3 : 1), big);
+      }
+      glow(cx, top + D * 0.45, D * 0.4, "255,30,60", 0.3 * (1 - actK));
+    }
+    if (act === "laser") {
+      if (Math.floor(actK * 14) % 2) for (let i = 0; i < D; i += 3) R(x, top + i, img.width, 1, "rgba(90,160,255,0.3)");
+      const n = big ? 4 : 2;
+      for (let b = 0; b < n; b++) {
+        const seed = b * 17 + Math.floor(t * 15);
+        let px = cx + (hh(seed) - 0.5) * D * 0.8, py = top + hh(seed + 1) * D * 0.8;
+        if (!big) { R(px, py, 1, 1, "#9ff6ff"); continue; }
+        for (let j = 0; j < 4; j++) { const nx = px + (hh(seed + j * 3) - 0.5) * 10, ny = py + 3 + hh(seed + j * 5) * 4; line(px, py, nx, ny, "#9ff6ff"); px = nx; py = ny; }
+      }
+    }
+    if (siren) {
+      const red = Math.floor(t * 4) % 2;
+      glow(cx - D * 0.3, top + D * 0.2, D * 0.3, red ? "255,45,85" : "47,107,255", 0.35);
+      glow(cx + D * 0.3, top + D * 0.2, D * 0.3, red ? "47,107,255" : "255,45,85", 0.35);
+      if (act === "cuffed" && Math.floor(t * 2) % 3 === 0) R(cx - 1 * s * 4, feetY - 21 * s, 1, 1, "#ffffff"); // glint on the cuffs
     }
     X = keep;
   }
-  // Busted: the Phantom dissolves into smoke.
-  const DIS = document.createElement("canvas");
-  function drawDissolve(ctx, N, cx, feetY, t, k) {
-    const img = phantom(N, 0, false, -1, false, k < 0.3 ? "#ff2d55" : null);
-    const Wd = img.width, D = img.height, cell = N === 16 ? 1 : 2;
-    DIS.width = Wd; DIS.height = D;
-    const g = DIS.getContext("2d");
-    g.drawImage(img, 0, 0);
-    for (let y = 0; y < D; y += cell) for (let x = 0; x < Wd; x += cell) if (hh(x * 131 + y * 7919) < k * 1.15 - (y / D) * 0.15) g.clearRect(x, y, cell, cell);
-    const x0 = Math.round(cx - Wd / 2), y0 = Math.round(feetY - D);
-    ctx.drawImage(DIS, x0, y0);
-    const keep = X; X = ctx;
-    for (let i = 0; i < 7; i++) {
-      const ph = (k * 1.4 + i / 7) % 1;
-      if (k > 0.95 && ph > 0.6) continue;
-      const r = Math.max(1, Math.round((D / 12) * (1 + ph * 2)));
-      oval(cx + Math.sin(i * 2.1 + ph * 4) * D * 0.25, y0 + D * 0.6 - ph * D * 0.9, r, r, "rgba(150,150,175," + (0.55 * (1 - ph) * Math.min(1, k * 4)).toFixed(2) + ")");
-    }
-    X = keep;
+  // Busted: hands up under the sirens, then handcuffed (k 0..1, stays cuffed after).
+  function drawBusted(ctx, N, cx, feetY, t, k, sack) {
+    drawThief(ctx, N, cx, feetY, t, k < 0.45 ? "handsup" : "cuffed", k, sack);
   }
 
   // ---------- door contents ----------
@@ -657,7 +736,7 @@ window.BreachScene = (function () {
       const a = st.alarm;
       return a >= 100 ? 3 : a >= 75 ? 2 : a >= 50 ? 1 : 0;
     };
-    // Busted dissolve progress: -1 = not started yet (door reaction still playing), 0..1 = dissolving.
+    // Busted progress: -1 = not started yet (door reaction still playing), 0..1 = hands up, then handcuffed.
     function bustK(t) {
       if (!doneFresh) return 1;
       const start = doneT0 + (anim && Math.abs(anim.t0 - doneT0) < 0.5 ? 1.6 : 0);
@@ -665,8 +744,8 @@ window.BreachScene = (function () {
     }
     const curFloor = () => (st ? clamp(st.floor, 1, NF) : 1);
 
-    // Phantom position in the tower: walks to the door, reacts, then rides the stairs up.
-    function towerPhantom(t) {
+    // Thief position in the tower: tiptoes to the door, reacts, then rides the stairs up.
+    function towerThief(t) {
       if (!st) return null;
       let f = curFloor(), x = PH_HOME, act = "idle", k = 0;
       if (anim && t - anim.t0 < 2.2) {
@@ -679,6 +758,7 @@ window.BreachScene = (function () {
       }
       return { y: floorTop(f) + 22, x: x, act: act, k: k };
     }
+    const sackNow = () => sackLevel(shownLoot);
     const reactOf = (found) => (found === "guard" ? "hit" : found === "trap" ? "laser" : found === "cash" ? "cash" : "key");
 
     // ---------- per-frame city ----------
@@ -1044,7 +1124,7 @@ window.BreachScene = (function () {
     }
 
     // ---------- escape / cash-out / busted ----------
-    // A hover-car swings by; the Phantom jumps on and it streaks away leaving a red/blue trail.
+    // A hover-car swings by; the Thief runs, leaps on with his sack and it streaks away leaving a red/blue trail.
     function getaway(t) {
       const s = st;
       const k = doneFresh ? t - doneT0 : 99;
@@ -1053,10 +1133,12 @@ window.BreachScene = (function () {
       const sp = 210, carY = P0.y - 2;
       const carX = -40 + sp * (k - 0.6);
       const kc = 0.6 + (P0.x - 11 + 40) / sp;
-      if (k < kc - 0.4) drawPhantom(ctx, 16, P0.x, P0.y, t, "idle", 0);
+      const sk = sackNow();
+      if (k < kc - 1) drawThief(ctx, 16, P0.x - 14, P0.y, t, "idle", 0, sk);
+      else if (k < kc - 0.4) drawThief(ctx, 16, P0.x - 14 + 14 * ((k - (kc - 1)) / 0.6), P0.y, t, "run", 0, sk);
       else if (k < kc) {
         const q = (k - (kc - 0.4)) / 0.4;
-        drawPhantom(ctx, 16, P0.x, P0.y + (carY + 1 - P0.y) * q - Math.sin(q * Math.PI) * 18, t, "walk", 0);
+        drawThief(ctx, 16, P0.x + (carX + 11 - P0.x) * q, P0.y + (carY + 1 - P0.y) * q - Math.sin(q * Math.PI) * 18, t, "jump", 0, sk);
       }
       if (carX > -40 && carX < W + 40) {
         for (let i = 1; i < 30; i++) {
@@ -1066,7 +1148,7 @@ window.BreachScene = (function () {
           R(tx, carY + 3, 5, 1, "rgba(255,45,85," + a + ")"); R(tx, carY + 5, 5, 1, "rgba(47,107,255," + a + ")");
         }
         drawCar(carX, carY, 1, "#c04dff", false, t, 0);
-        if (k >= kc) drawPhantom(ctx, 16, carX + 11, carY + 1, t, "idle", 0);
+        if (k >= kc) drawThief(ctx, 16, carX + 11, carY + 1, t, "ride", 0, sk);
       }
     }
 
@@ -1113,7 +1195,7 @@ window.BreachScene = (function () {
         text(String(i + 1), dx + 15, oy + 15, open ? COL[kind] : "#8a94d8");
         if (open && kind) R(dx, oy + 83, 36, 2, "rgba(" + COL_RGB[kind] + ",0.4)");
       });
-      // the Phantom
+      // the Thief
       if (s) {
         const home = ox + w / 2;
         let x = home, act = "idle", k = 0;
@@ -1124,15 +1206,15 @@ window.BreachScene = (function () {
           else if (a < 1.9) { x = tx; act = reactOf(anim.found); k = (a - 0.9) / 1; }
           else { x = tx; }
         } else if (animHere && s.done) x = BIGX(ox, DOORS.indexOf(anim.door)) + 18;
-        const feet = oy + h - 3, PN = 72;
+        const feet = oy + h - 3, PN = 64, sk = sackNow();
         if (s.status === "busted") {
           const kk = bustK(t);
-          if (kk < 0) drawPhantom(g, PN, x, feet, t, act, k);
-          else if (kk < 1) drawDissolve(g, PN, x, feet, t, kk);
+          if (kk < 0) drawThief(g, PN, x, feet, t, act, k, sk);
+          else drawBusted(g, PN, x, feet, t, kk, sk);
         } else if (s.done) {
-          if (doneFresh && t - doneT0 < 1) drawPhantom(g, PN, x, feet, t, "walk", 0);
+          if (doneFresh && t - doneT0 < 1) drawThief(g, PN, x, feet, t, "run", 0, sk);
           else { text(s.status === "escaped" ? "OUT THE ROOF!" : "OUT THE WINDOW!", ox + w / 2 - textW(s.status === "escaped" ? "OUT THE ROOF!" : "OUT THE WINDOW!") / 2, oy + 96, "#ffe066"); }
-        } else drawPhantom(g, PN, x, feet, t, act, k);
+        } else drawThief(g, PN, x, feet, t, act, k, sk);
       } else textC("WAITING...", ox + w / 2, oy + 96, "#b8c0ff");
       // floaters
       floaters = floaters.filter((q) => t - q.t0 < 1.8);
@@ -1243,7 +1325,7 @@ window.BreachScene = (function () {
       const bw = mode === "watch" ? PANEL.x - 4 : W;
       for (let x = 0; x < bw; x += 2) R(x, 32, 2, 1, x < bw / 2 ? "#ff2d55" : "#2f6bff");
       const day = st ? fmtDay(st.day) : "";
-      const title = "PHANTOM VS ARGENT TOWER" + (day ? " · DAY " + day : "");
+      const title = "THIEF VS ARGENT TOWER" + (day ? " · DAY " + day : "");
       const k = textW(title, 2) <= bw - 8 ? 2 : 1;
       textC(title, bw / 2, 3, "#ffffff", k, "#ff2d55");
       const line2 = wrap(statusLine(t), Math.floor((bw - 8) / 6), 1)[0] || "";
@@ -1251,12 +1333,12 @@ window.BreachScene = (function () {
     }
     function statusLine(t) {
       const s = st;
-      if (!s) return opts.idle || "WAITING FOR THE PHANTOM...";
+      if (!s) return opts.idle || "WAITING FOR THE THIEF...";
       const who = displayName(s);
       if (s.done) {
         if (s.status === "escaped") return who + " ESCAPED OVER THE ROOFTOPS · SCORE " + s.score;
         if (s.status === "cashed_out") return who + " SLIPPED OUT ON FLOOR " + s.floor + " · SCORE " + s.score;
-        return "BUSTED ON FLOOR " + s.floor + " · " + (s.hp <= 0 ? "SECURITY TOOK THE PHANTOM DOWN" : "THE ALARM WOKE THE WHOLE TOWER") + " · LOOT LOST";
+        return "BUSTED ON FLOOR " + s.floor + " · " + (s.hp <= 0 ? "SECURITY TOOK THE THIEF DOWN" : "THE ALARM WOKE THE WHOLE TOWER") + " · LOOT LOST";
       }
       if (anim && t - anim.t0 < 3.5 && s.last_event) return "FLOOR " + s.last_event.floor + ": " + s.last_event.effect;
       if (s.last_event && s.last_event.found === "scan") return s.last_event.effect + " (" + s.energy + " SCANS LEFT)";
@@ -1272,7 +1354,7 @@ window.BreachScene = (function () {
     }
     function displayName(s) {
       const n = opts.name ? opts.name(s) : s.player;
-      return n && n !== "anon" ? n : "THE PHANTOM";
+      return n && n !== "anon" ? n : "THE THIEF";
     }
     function fmtDay(d) {
       const s = String(d || "");
@@ -1358,21 +1440,21 @@ window.BreachScene = (function () {
       drawRamen(t);
       drawTraffic(t, dt);
       drawPeds(t, dt);
-      // the Phantom in the tower
-      const s = st;
+      // the Thief in the tower
+      const s = st, sk = sackNow();
       if (s) {
         if (s.done && s.status !== "busted") {
           if (doneFresh) {
             const a = anim ? t - anim.t0 : 99;
-            if (a < 1.7) { const p = towerPhantom(t); drawPhantom(ctx, 16, p.x, p.y, t, p.act, p.k); }
+            if (a < 1.7) { const p = towerThief(t); drawThief(ctx, 16, p.x, p.y, t, p.act, p.k, sk); }
             else getaway(t);
           }
         } else if (s.status === "busted") {
-          const p = towerPhantom(t);
+          const p = towerThief(t);
           const k = bustK(t);
-          if (k < 0) drawPhantom(ctx, 16, p.x, p.y, t, p.act, p.k);
-          else if (k < 1) drawDissolve(ctx, 16, p.x, p.y, t, k);
-        } else { const p = towerPhantom(t); drawPhantom(ctx, 16, p.x, p.y, t, p.act, p.k); }
+          if (k < 0) drawThief(ctx, 16, p.x, p.y, t, p.act, p.k, sk);
+          else drawBusted(ctx, 16, p.x, p.y, t, k, sk);
+        } else { const p = towerThief(t); drawThief(ctx, 16, p.x, p.y, t, p.act, p.k, sk); }
       }
       streetFog(t);
       drones(t, true);
