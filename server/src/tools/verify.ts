@@ -6,7 +6,7 @@
 //    Byte runs (from day 20261211) replay on their own vault, sha256(seed:run:<run_id>); human runs on the day seed.
 //    The vault kind comes from mode + day (vaultKindFor), never from the API.
 import { BreachChain } from "../chain/solana.js";
-import { replay, movesHash, vaultKindFor } from "../engine/engine.js";
+import { replay, movesHash, vaultKindFor, FRESH_BYTE_VAULTS_FROM_DAY } from "../engine/engine.js";
 import { seedHash } from "../engine/layout.js";
 
 const runId = process.argv[2];
@@ -29,7 +29,21 @@ if (!ok(r.ok, `move log from ${api}`)) { console.log(pub.error); process.exit(1)
 ok(movesHash(pub.moves) === receipt!.moves_hash, "sha256(moves) == on-chain moves_hash");
 
 const mode = receipt!.player_kind ? "byte" : "human";
-const run = replay({ run_id: runId, player: receipt!.player, mode, day: receipt!.day, seed: day!.seed, vault: vaultKindFor(mode, receipt!.day) }, pub.moves);
+const replayOn = (vault: "daily" | "fresh") =>
+  replay({ run_id: runId, player: receipt!.player, mode, day: receipt!.day, seed: day!.seed, vault }, pub.moves);
+const matches = (x: ReturnType<typeof replayOn>) =>
+  x.status === receipt!.status && x.score === receipt!.score && x.floors_cleared === receipt!.floors_cleared;
+let run: ReturnType<typeof replayOn>;
+if (mode === "byte" && receipt!.day === FRESH_BYTE_VAULTS_FROM_DAY) {
+  // Switch day: fresh Byte vaults went live partway through this UTC day, so Byte runs played before
+  // the deploy used the daily vault. Try fresh first, fall back to daily. The moves_hash check above
+  // still binds the move log, so this only chooses which layout is replayed, and only on this one day.
+  run = replayOn("fresh");
+  if (matches(run)) console.log("vault: fresh");
+  else { run = replayOn("daily"); console.log("vault: daily (switch-day run before the deploy)"); }
+} else {
+  run = replayOn(vaultKindFor(mode, receipt!.day));
+}
 ok(run.status === receipt!.status, `replayed outcome ${run.status} == receipt ${receipt!.status}`);
 ok(run.score === receipt!.score, `replayed score ${run.score} == receipt ${receipt!.score}`);
 ok(run.floors_cleared === receipt!.floors_cleared, `floors cleared ${run.floors_cleared} == receipt ${receipt!.floors_cleared}`);
