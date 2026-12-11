@@ -37,6 +37,12 @@ export function floorLayout(seedHex: string, floor: number): Floor {
   return { doors, scanOrder };
 }
 
+/**
+ * Seed for one run's own vault: a fresh set of doors per run, still fixed by the committed day seed.
+ * Once the day seed is revealed, anyone can recompute it from the run id.
+ */
+export const runVaultSeed = (daySeedHex: string, runId: string) => sha256Hex(`${daySeedHex}:run:${runId}`);
+
 export function vaultLayout(seedHex: string): Floor[] {
   return Array.from({ length: RULES.maxFloors }, (_, i) => floorLayout(seedHex, i + 1));
 }

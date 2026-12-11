@@ -1,10 +1,17 @@
 // BREACH rules engine. Pure: no network, no database, no clock. (seed, moves) -> state.
 import { RULES, DOORS, type Content, type Door } from "./rules.js";
-import { vaultLayout, sha256Hex, type Floor } from "./layout.js";
+import { vaultLayout, runVaultSeed, sha256Hex, type Floor } from "./layout.js";
 
 export type Status = "playing" | "cashed_out" | "busted" | "escaped";
 export type Move = { move: "open_door"; door: Door } | { move: "scan" } | { move: "cash_out" };
 export type MoveName = Move["move"];
+export type VaultKind = "daily" | "fresh";
+
+/** First UTC day on which Byte runs each get their own vault. */
+export const FRESH_BYTE_VAULTS_FROM_DAY = 20261211;
+/** The vault kind follows from public facts only (mode + day), so the server can't pick it per run. */
+export const vaultKindFor = (mode: "human" | "byte", day: number): VaultKind =>
+  mode === "byte" && day >= FRESH_BYTE_VAULTS_FROM_DAY ? "fresh" : "daily";
 
 export type LastEvent =
   | { floor: number; door: Door; found: Content; effect: string }
@@ -16,6 +23,8 @@ export type Run = {
   player: string;
   mode: "human" | "byte";
   day: number;
+  /** "fresh": this run's own vault from runVaultSeed(seed, run_id). Missing = "daily". */
+  vault?: VaultKind;
   seed: string; // secret until the day is revealed; never put in public state
   layout: Floor[];
   status: Status;
@@ -35,10 +44,14 @@ export type Run = {
   receipt_tx?: string | null;
 };
 
-export function newRun(opts: { run_id: string; player: string; mode: "human" | "byte"; day: number; seed: string }): Run {
+export function newRun(opts: {
+  run_id: string; player: string; mode: "human" | "byte"; day: number; seed: string; vault?: VaultKind;
+}): Run {
+  const vault = opts.vault ?? "daily";
   return {
     ...opts,
-    layout: vaultLayout(opts.seed),
+    vault,
+    layout: vaultLayout(vault === "fresh" ? runVaultSeed(opts.seed, opts.run_id) : opts.seed),
     status: "playing",
     turn: 0,
     floor: 1,
@@ -226,6 +239,7 @@ export function publicState(run: Run, extra: { crowd?: unknown; receipt_tx?: str
     player: run.player,
     mode: run.mode,
     day: run.day,
+    vault: run.vault ?? "daily",
     status: run.status,
     done,
     turn: run.turn,

@@ -3,8 +3,10 @@
 // 1. read the run's receipt and its day from Solana   2. fetch the move log from the API
 // 3. check sha256(moves) == on-chain moves_hash, and sha256(on-chain seed) == on-chain seed_hash
 // 4. replay the moves with the BREACH engine on the on-chain seed and compare the score with the receipt.
+//    Byte runs (from day 20261211) replay on their own vault, sha256(seed:run:<run_id>); human runs on the day seed.
+//    The vault kind comes from mode + day (vaultKindFor), never from the API.
 import { BreachChain } from "../chain/solana.js";
-import { replay, movesHash } from "../engine/engine.js";
+import { replay, movesHash, vaultKindFor } from "../engine/engine.js";
 import { seedHash } from "../engine/layout.js";
 
 const runId = process.argv[2];
@@ -26,7 +28,8 @@ const pub = await r.json();
 if (!ok(r.ok, `move log from ${api}`)) { console.log(pub.error); process.exit(1); }
 ok(movesHash(pub.moves) === receipt!.moves_hash, "sha256(moves) == on-chain moves_hash");
 
-const run = replay({ run_id: runId, player: receipt!.player, mode: receipt!.player_kind ? "byte" : "human", day: receipt!.day, seed: day!.seed }, pub.moves);
+const mode = receipt!.player_kind ? "byte" : "human";
+const run = replay({ run_id: runId, player: receipt!.player, mode, day: receipt!.day, seed: day!.seed, vault: vaultKindFor(mode, receipt!.day) }, pub.moves);
 ok(run.status === receipt!.status, `replayed outcome ${run.status} == receipt ${receipt!.status}`);
 ok(run.score === receipt!.score, `replayed score ${run.score} == receipt ${receipt!.score}`);
 ok(run.floors_cleared === receipt!.floors_cleared, `floors cleared ${run.floors_cleared} == receipt ${receipt!.floors_cleared}`);

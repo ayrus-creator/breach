@@ -3,7 +3,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { randomBytes } from "node:crypto";
-import { newRun, applyMove, publicState, movesHash, type Move, type Run } from "../engine/engine.js";
+import { newRun, vaultKindFor, applyMove, publicState, movesHash, type Move, type Run } from "../engine/engine.js";
 import { newSeed, seedHash, sha256Hex } from "../engine/layout.js";
 import { RULES, DOORS, type Door } from "../engine/rules.js";
 import type { DayRecord, Store } from "../store/store.js";
@@ -143,7 +143,8 @@ export function createApp(opts: AppOptions) {
     await ensureCommitted(day); // the vault is sealed on Solana before the first door opens
     const run_id = randomBytes(6).toString("hex");
     const play_token = randomBytes(24).toString("hex");
-    const run = newRun({ run_id, player, mode, day: day.day, seed: day.seed });
+    // Byte runs get a fresh vault each time for back-to-back stream runs; human runs keep today's shared daily vault.
+    const run = newRun({ run_id, player, mode, day: day.day, seed: day.seed, vault: vaultKindFor(mode, day.day) });
     await store.createRun({ run, token_hash: sha256Hex(play_token) });
     return c.json({ ...(await stateJson(run)), play_token }, 201);
   });
@@ -205,7 +206,7 @@ export function createApp(opts: AppOptions) {
     const day = await store.getDay(rec.run.day);
     if (!day?.revealed) return c.json({ error: "Moves are published after this vault's seed is revealed." }, 403);
     const r = rec.run;
-    return c.json({ run_id: r.run_id, player: r.player, mode: r.mode, day: r.day, seed: day.seed, moves: r.moves,
+    return c.json({ run_id: r.run_id, player: r.player, mode: r.mode, day: r.day, vault: r.vault ?? "daily", seed: day.seed, moves: r.moves,
       moves_hash: movesHash(r.moves), status: r.status, score: r.score, floors_cleared: r.floors_cleared, receipt_tx: r.receipt_tx ?? null });
   });
 

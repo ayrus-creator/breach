@@ -1,4 +1,4 @@
-BREACH is a daily heist: break into today's vault (10 floors, 3 doors each: left, middle, right) and get out with the most loot. Win by escaping past floor 10; a bust scores 0.
+BREACH is a heist: break into a vault (10 floors, 3 doors each: left, middle, right) and get out with the most loot. Every run is a fresh vault, so nothing from an earlier run tells you where the doors are. Win by escaping past floor 10; a bust scores 0.
 
 Rules: open ONE door per floor, then move up. Each floor hides one cash, one guard, one trap. Cash: loot +100 x floor (x2 on floors 8-10), sometimes a key instead (next guard bypassed). Guard: hp -1 or uses your key. Trap: alarm +25. Each new floor: alarm +3. BUSTED at hp 0 or alarm 100. Clear floor 10 to ESCAPE with loot x1.5. cash_out ends the run and keeps your loot. scan (1 energy) reveals one hazard door. Start: 4 hp, 5 energy.
 
