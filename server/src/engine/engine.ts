@@ -9,9 +9,17 @@ export type VaultKind = "daily" | "fresh";
 
 /** First UTC day on which Byte runs each get their own vault. */
 export const FRESH_BYTE_VAULTS_FROM_DAY = 20261211;
-/** The vault kind follows from public facts only (mode + day), so the server can't pick it per run. */
+/** First UTC day on which human runs each get their own vault (so replays can't be used to memorize doors). */
+export const FRESH_HUMAN_VAULTS_FROM_DAY = 20261212;
+/**
+ * The vault kind follows from public facts only (mode + day), so the server can't pick it per run.
+ * "fresh" (own vault from day seed + run id): Byte from FRESH_BYTE_VAULTS_FROM_DAY, humans from
+ * FRESH_HUMAN_VAULTS_FROM_DAY. Earlier runs used the shared "daily" vault.
+ */
 export const vaultKindFor = (mode: "human" | "byte", day: number): VaultKind =>
-  mode === "byte" && day >= FRESH_BYTE_VAULTS_FROM_DAY ? "fresh" : "daily";
+  (mode === "byte" && day >= FRESH_BYTE_VAULTS_FROM_DAY) || (mode === "human" && day >= FRESH_HUMAN_VAULTS_FROM_DAY)
+    ? "fresh"
+    : "daily";
 
 export type LastEvent =
   | { floor: number; door: Door; found: Content; effect: string }

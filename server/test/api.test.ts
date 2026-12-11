@@ -128,7 +128,7 @@ describe("API rules", () => {
     expect((await fetch(`${base}/api/runs/nope`)).status).toBe(404);
   });
 
-  it("everyone plays the same vault today, and the API run replays to the same result", async () => {
+  it("before the switch, human runs share the daily vault, and the API run replays to the same result", async () => {
     const layout1 = floorLayout(SEED, 1).doors;
     const cashDoor = (["left", "middle", "right"] as const).find((d) => layout1[d] === "cash" || layout1[d] === "key")!;
     const a = await startRun();
@@ -355,7 +355,7 @@ describe("replay endpoint", () => {
 describe("fresh vault per Byte run", () => {
   it("Byte runs each get their own vault, human runs share the daily one, and Byte runs replay", async () => {
     const store = new MemoryStore();
-    const DAY2 = 20261212;
+    const DAY2 = 20261211;
     const app = createApp({ store, today: () => DAY2, makeSeed: () => "ef".repeat(32) });
     const post = (path: string, body: unknown, tok?: string) => app.request(path, { method: "POST", headers: { "Content-Type": "application/json", ...(tok ? { Authorization: "Bearer " + tok } : {}) }, body: JSON.stringify(body) });
 
@@ -380,7 +380,31 @@ describe("fresh vault per Byte run", () => {
   it("vault kind follows only from mode and day, so old receipts still verify", () => {
     expect(vaultKindFor("byte", 20261210)).toBe("daily");
     expect(vaultKindFor("byte", 20261211)).toBe("fresh");
-    expect(vaultKindFor("human", 20261231)).toBe("daily");
+    expect(vaultKindFor("human", 20261211)).toBe("daily");
+    expect(vaultKindFor("human", 20261212)).toBe("fresh");
+  });
+});
+
+describe("fresh vault per human run", () => {
+  it("human runs each get their own vault from 20261212 and replay to the same result", async () => {
+    const store = new MemoryStore();
+    const DAY3 = 20261213;
+    const SEED3 = "a7".repeat(32);
+    const app = createApp({ store, today: () => DAY3, makeSeed: () => SEED3 });
+    const post = (path: string, body: unknown, tok?: string) => app.request(path, { method: "POST", headers: { "Content-Type": "application/json", ...(tok ? { Authorization: "Bearer " + tok } : {}) }, body: JSON.stringify(body) });
+
+    const a = await (await post("/api/runs", { player: "h1" })).json();
+    const b = await (await post("/api/runs", { player: "h2" })).json();
+    expect(a.vault).toBe("fresh");
+    expect(b.vault).toBe("fresh");
+
+    await post(`/api/runs/${a.run_id}/moves`, { move: "open_door", door: "left" }, a.play_token);
+    const end = await (await post(`/api/runs/${a.run_id}/moves`, { move: "cash_out" }, a.play_token)).json();
+    await store.markRevealed(DAY3);
+    const pub = await (await app.request(`/api/runs/${a.run_id}/replay`)).json();
+    expect(pub.vault).toBe("fresh");
+    const again = replay({ run_id: a.run_id, player: pub.player, mode: "human", day: DAY3, seed: pub.seed, vault: vaultKindFor("human", DAY3) }, pub.moves);
+    expect([again.score, again.status]).toEqual([end.score, end.status]);
   });
 });
 

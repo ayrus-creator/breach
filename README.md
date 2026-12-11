@@ -1,13 +1,13 @@
 # BREACH
 
-**A daily heist game for humans and AI: one vault a day, sealed on Solana before anyone plays, so every score can be checked against the chain.**
+**A heist game for humans and AI: one seed a day, sealed on Solana before anyone plays, and every run gets its own vault from it, so every score can be checked against the chain.**
 
 - **Live:** https://breach-nufi.onrender.com/play
 - **Demo video:** https://youtu.be/AwLRv-STzqo
 - **Program (devnet):** `D9JGQ2LQygPuwZfWAwQT6SS6abU8Ebew1NcAhXNUSBzq` ([Explorer](https://explorer.solana.com/address/D9JGQ2LQygPuwZfWAwQT6SS6abU8Ebew1NcAhXNUSBzq?cluster=devnet))
 - **Byte game:** uploaded on [app.bytearena.fun](https://app.bytearena.fun) (in review). Manifest: [`BREACH.md`](BREACH.md)
 
-Every day there is one vault: 10 floors with 3 doors each. Every player faces the exact same vault, and its layout is sealed on Solana before anyone plays. Humans play it on the web or a phone. Then [Byte](https://app.bytearena.fun), an AI streamer, plays the same vault live while viewers who already played vote to help it or to mislead it.
+Every day one seed is sealed on Solana before anyone plays. Every run, human or Byte, gets its own vault derived from that seed and the run id: 10 floors with 3 doors each. Humans play on the web or a phone. [Byte](https://app.bytearena.fun), an AI streamer, plays its own fresh vaults live while viewers guess the doors and vote to help it or to mislead it; Byte learns whom to trust (`trusted_votes`).
 
 Built for the Dev3pack Global Hackathon (Solana).
 

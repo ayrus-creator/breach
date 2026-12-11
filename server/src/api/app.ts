@@ -143,7 +143,7 @@ export function createApp(opts: AppOptions) {
     await ensureCommitted(day); // the vault is sealed on Solana before the first door opens
     const run_id = randomBytes(6).toString("hex");
     const play_token = randomBytes(24).toString("hex");
-    // Byte runs get a fresh vault each time for back-to-back stream runs; human runs keep today's shared daily vault.
+    // Every run gets its own vault from the sealed day seed + run id (Byte from 20261211, humans from 20261212).
     const run = newRun({ run_id, player, mode, day: day.day, seed: day.seed, vault: vaultKindFor(mode, day.day) });
     await store.createRun({ run, token_hash: sha256Hex(play_token) });
     return c.json({ ...(await stateJson(run)), play_token }, 201);

@@ -371,7 +371,7 @@ export function votePage(runId: string) {
   .note { opacity: .65; font-size: .85em; line-height: 1.5; }
 </style></head><body>
 <h1>BREACH</h1>
-<div class="sub">Byte is breaking into today's vault. You've seen these doors: help it, or lie.</div>
+<div class="sub">Byte is breaking into a fresh vault. Call a door: help it, or lie.</div>
 <div class="card"><label>Your name<br><input class="name" id="name" maxlength="32" placeholder="your name"></label></div>
 <div class="card">
   <div id="status">Loading…</div>
@@ -423,12 +423,12 @@ tick(); setInterval(tick, 2000);
 /** Small landing page for GET / (200, not a redirect). */
 export function homePage() {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>BREACH – a daily heist</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>BREACH – a heist game</title>
 <style>${BASE_CSS} .links a { display: inline-block; margin: 6px 10px 6px 0; color: #7cf; } p { line-height: 1.5; }</style></head><body>
 <h1>BREACH</h1>
-<p>A daily heist. One vault a day: 10 floors, 3 doors each. Every player faces the same vault, fixed before anyone plays.
+<p>A heist game. 10 floors, 3 doors each, and every run is a fresh vault. Each day's seed is sealed on Solana before anyone plays, so every vault and score can be checked.
 Open one door per floor, dodge guards and traps, and decide when to cash out.</p>
-<p><a class="act primary" href="/play" style="text-decoration:none;display:inline-block;padding:10px 16px;border-radius:6px;background:#2d5;color:#041;font-weight:bold">▶ Play today's vault</a></p>
-<div class="links"><a href="/api/days/today">Today's vault (seed hash)</a><a href="/health">Health</a><a href="https://github.com/ayrus-creator/breach">Source on GitHub</a></div>
+<p><a class="act primary" href="/play" style="text-decoration:none;display:inline-block;padding:10px 16px;border-radius:6px;background:#2d5;color:#041;font-weight:bold">▶ Play</a></p>
+<div class="links"><a href="/api/days/today">Today's sealed seed</a><a href="/health">Health</a><a href="https://github.com/ayrus-creator/breach">Source on GitHub</a></div>
 </body></html>`;
 }

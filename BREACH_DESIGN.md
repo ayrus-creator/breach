@@ -1,9 +1,9 @@
 # BREACH – design (v1, 28 Nov)
 
 ## One line
-A daily heist. Every day one vault (10 floors x 3 doors) is sealed on Solana before anyone plays.
-Humans play it on web/phone, then Byte plays the same vault live while viewers who already played
-vote to help or sabotage it. After the day, the seed is revealed and every score can be checked.
+A heist game. Every day one seed is sealed on Solana before anyone plays; every run (human or Byte)
+gets its own vault (10 floors x 3 doors) derived from that seed + the run id. Humans play on web/phone,
+Byte plays live while crowd voters guess doors to help or sabotage it, and Byte learns whom to trust (trusted_votes). After the day, the seed is revealed and every score can be checked.
 
 ## Byte problems we solve (from app.bytearena.fun/api/game-spec)
 1. Bets on uploaded games are points-only because the game server decides the verdict.
