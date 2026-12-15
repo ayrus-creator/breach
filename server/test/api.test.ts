@@ -16,7 +16,7 @@ let server: ServerType;
 let base: string;
 
 beforeAll(async () => {
-  const app = createApp({ store: new MemoryStore(), today: () => DAY, makeSeed: () => SEED });
+  const app = createApp({ store: new MemoryStore(), today: () => DAY, makeSeed: () => SEED, byteMinMoveGapMs: 0 });
   await new Promise<void>((resolve) => {
     server = serve({ fetch: app.fetch, port: 0 }, () => resolve());
   });
@@ -317,7 +317,7 @@ describe("Solana wiring (fake chain)", () => {
       async commitDay(day: number, hash: string) { calls.push(`commit:${day}:${hash.length}`); return "SIGDAY"; },
       async recordRun(r: any) { calls.push("record"); receipts.push(r); return "SIGRUN"; },
     };
-    const app = createApp({ store: new MemoryStore(), today: () => 20261129, makeSeed: () => "ab".repeat(32), chain });
+    const app = createApp({ store: new MemoryStore(), today: () => 20261129, makeSeed: () => "ab".repeat(32), chain, byteMinMoveGapMs: 0 });
     const req = (path: string, body?: unknown, tok?: string) =>
       app.request(path, { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json", ...(tok ? { Authorization: "Bearer " + tok } : {}) }, body: body ? JSON.stringify(body) : undefined });
     const s = await (await req("/api/runs", { player: "chain-test", mode: "byte" })).json();
@@ -336,7 +336,7 @@ describe("Solana wiring (fake chain)", () => {
 
   it("keeps the game playable when the chain is down", async () => {
     const chain = { async commitDay(): Promise<string | null> { throw new Error("rpc down"); }, async recordRun(): Promise<string | null> { throw new Error("rpc down"); } };
-    const app = createApp({ store: new MemoryStore(), chain });
+    const app = createApp({ store: new MemoryStore(), chain, byteMinMoveGapMs: 0 });
     const err = console.error; console.error = () => {};
     try {
       const res = await app.request("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
@@ -348,7 +348,7 @@ describe("Solana wiring (fake chain)", () => {
 describe("replay endpoint", () => {
   it("hides the move log until the day is revealed, then it replays to the same score", async () => {
     const store = new MemoryStore();
-    const app = createApp({ store, today: () => 20261127, makeSeed: () => "cd".repeat(32) });
+    const app = createApp({ store, today: () => 20261127, makeSeed: () => "cd".repeat(32), byteMinMoveGapMs: 0 });
     const post = (path: string, body: unknown, tok?: string) => app.request(path, { method: "POST", headers: { "Content-Type": "application/json", ...(tok ? { Authorization: "Bearer " + tok } : {}) }, body: JSON.stringify(body) });
     const s = await (await post("/api/runs", { player: "v" })).json();
     await post(`/api/runs/${s.run_id}/moves`, { move: "scan" }, s.play_token);
@@ -367,7 +367,7 @@ describe("fresh vault per Byte run", () => {
   it("Byte runs each get their own vault, human runs share the daily one, and Byte runs replay", async () => {
     const store = new MemoryStore();
     const DAY2 = 20261211;
-    const app = createApp({ store, today: () => DAY2, makeSeed: () => "ef".repeat(32) });
+    const app = createApp({ store, today: () => DAY2, makeSeed: () => "ef".repeat(32), byteMinMoveGapMs: 0 });
     const post = (path: string, body: unknown, tok?: string) => app.request(path, { method: "POST", headers: { "Content-Type": "application/json", ...(tok ? { Authorization: "Bearer " + tok } : {}) }, body: JSON.stringify(body) });
 
     const runs = [];
@@ -401,7 +401,7 @@ describe("fresh vault per human run", () => {
     const store = new MemoryStore();
     const DAY3 = 20261213;
     const SEED3 = "a7".repeat(32);
-    const app = createApp({ store, today: () => DAY3, makeSeed: () => SEED3 });
+    const app = createApp({ store, today: () => DAY3, makeSeed: () => SEED3, byteMinMoveGapMs: 0 });
     const post = (path: string, body: unknown, tok?: string) => app.request(path, { method: "POST", headers: { "Content-Type": "application/json", ...(tok ? { Authorization: "Bearer " + tok } : {}) }, body: JSON.stringify(body) });
 
     const a = await (await post("/api/runs", { player: "h1" })).json();
@@ -421,7 +421,7 @@ describe("fresh vault per human run", () => {
 
 describe("vote page + QR", () => {
   it("watch page carries a QR for the https vote link; /vote serves a phone page", async () => {
-    const app = createApp({ store: new MemoryStore() });
+    const app = createApp({ store: new MemoryStore(), byteMinMoveGapMs: 0 });
     const html = await (await app.request("http://internal:10000/watch/abc123", { headers: { "x-forwarded-proto": "https", host: "breach.example.com" } })).text();
     const { qrRows } = await import("../src/api/pages.js");
     expect(html).toContain(JSON.stringify(qrRows("https://breach.example.com/vote/abc123")));
@@ -439,7 +439,7 @@ describe("Byte marathon sessions", () => {
   function setup(chain?: any) {
     const store = new MemoryStore();
     let t = 1_000_000;
-    const app = createApp({ store, today: () => DAY4, makeSeed: () => SEED4, now: () => t, chain });
+    const app = createApp({ store, today: () => DAY4, makeSeed: () => SEED4, now: () => t, chain, byteMinMoveGapMs: 0 });
     const send = (path: string, body?: unknown, tok?: string) =>
       app.request(path, { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json", ...(tok ? { Authorization: "Bearer " + tok } : {}) }, body: body ? JSON.stringify(body) : undefined });
     const json = async (path: string, body?: unknown, tok?: string) => (await send(path, body, tok)).json();
@@ -597,5 +597,43 @@ describe("Byte marathon sessions", () => {
     expect(end).toMatchObject({ status: "cashed_out", done: true });
     x.advance(60 * 60_000);
     expect((await x.json(`/api/runs/${h.run_id}`)).status).toBe("cashed_out");
+  });
+});
+
+describe("Byte pacing", () => {
+  it("holds each Byte move until 12 s after the previous one (never rejects); human runs are not held", async () => {
+    const { BYTE_MIN_MOVE_GAP_MS, BYTE_MAX_HOLD_MS } = await import("../src/api/app.js");
+    expect(BYTE_MIN_MOVE_GAP_MS).toBe(12_000);
+    let t = 5_000_000;
+    const slept: number[] = [];
+    const app = createApp({ store: new MemoryStore(), today: () => 20261215, makeSeed: () => "c5".repeat(32), now: () => t,
+      sleep: async (ms) => { slept.push(ms); t += ms; } });
+    const send = async (body: unknown, id: string, tok: string) =>
+      app.request(`/api/runs/${id}/moves`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok }, body: JSON.stringify(body) });
+    const s = await (await app.request("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "byte" }) })).json();
+
+    const first = await send({ move: "scan" }, s.run_id, s.play_token);
+    expect(first.status).toBe(200);
+    expect(slept).toEqual([]); // nothing to wait for yet
+    t += 4_000; // Byte took 4 s to think
+    const second = await (await send({ move: "open_door", door: "left" }, s.run_id, s.play_token)).json();
+    expect(second.error).toBeNull(); // held, then answered normally
+    expect(slept).toEqual([8_000]);
+    t += 20_000; // a slow step: no hold
+    await send({ move: "wait" }, s.run_id, s.play_token);
+    expect(slept).toEqual([8_000]);
+    // Back-to-back calls: each hold is capped below Byte's 12 s call timeout.
+    await send({ move: "wait" }, s.run_id, s.play_token);
+    expect(slept[slept.length - 1]).toBe(BYTE_MAX_HOLD_MS);
+    expect(BYTE_MAX_HOLD_MS).toBeLessThan(12_000);
+    // end_session is never held.
+    const n = slept.length;
+    await send({ move: "end_session" }, s.run_id, s.play_token);
+    expect(slept.length).toBe(n);
+
+    const h = await (await app.request("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
+    await send({ move: "scan" }, h.run_id, h.play_token);
+    await send({ move: "open_door", door: "left" }, h.run_id, h.play_token);
+    expect(slept.length).toBe(n); // human mode unchanged
   });
 });

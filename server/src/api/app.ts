@@ -34,7 +34,23 @@ export type AppOptions = {
   chain?: ChainWriter | null;
   /** Clock in ms. Tests override it to skip through intermissions and idle time. */
   now?: () => number;
+  /** Byte pacing gap (default BYTE_MIN_MOVE_GAP_MS). Tests pass 0. */
+  byteMinMoveGapMs?: number;
+  /** Server-side sleep used for pacing. Tests swap in a fake that just moves their clock. */
+  sleep?: (ms: number) => Promise<void>;
 };
+
+/**
+ * Byte pacing: a move in a Byte session is answered no sooner than this long after the previous move in that
+ * session, so viewers can follow and vote. The server just holds the response (sleeps), it never rejects.
+ */
+export const BYTE_MIN_MOVE_GAP_MS = 12_000;
+/**
+ * Most we hold one response. Byte gives up on a call after 12 s, and a call it gave up on still lands here:
+ * Byte sends no turn number, so a retry would play the move twice. 9 s leaves room for the network and the database.
+ * If Byte moves again within ~3 s of an answer, the gap comes out under 12 s rather than risk that.
+ */
+export const BYTE_MAX_HOLD_MS = 9_000;
 
 /** What the API needs from the chain. BreachChain implements it; tests pass a fake. */
 export type ChainWriter = {
@@ -59,6 +75,19 @@ export function createApp(opts: AppOptions) {
   const today = opts.today ?? (() => utcDay());
   const makeSeed = opts.makeSeed ?? (() => newSeed());
   const clock = opts.now ?? (() => Date.now());
+  const moveGap = opts.byteMinMoveGapMs ?? BYTE_MIN_MOVE_GAP_MS;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  /** Byte session id -> when its last move was answered (ms). In memory: after a restart the first move just isn't held. */
+  const lastByteMove = new Map<string, number>();
+  /** Hold a Byte move until BYTE_MIN_MOVE_GAP_MS after the previous one (capped at BYTE_MAX_HOLD_MS per response). */
+  async function paceByteMove(sessionId: string) {
+    if (moveGap <= 0) return;
+    const now = clock();
+    const prev = lastByteMove.get(sessionId);
+    const hold = prev === undefined ? 0 : Math.min(Math.max(0, prev + moveGap - now), BYTE_MAX_HOLD_MS);
+    lastByteMove.set(sessionId, now + hold); // set before sleeping, so a move arriving meanwhile queues behind this one
+    if (hold > 0) await sleep(hold);
+  }
   const app = new Hono();
 
   // CORS on the JSON API so the watch page (inside Byte's iframe) and phones can call it.
@@ -279,9 +308,11 @@ export function createApp(opts: AppOptions) {
       const live = await syncSession(id);
       return c.json(await sessionJson(live!, "Missing or wrong play token (Authorization: Bearer <play_token>)."), 401);
     }
-    let live = (await syncSession(id, true))!;
     const body = await c.req.json().catch(() => null);
     const name = body && typeof body === "object" ? (MOVE_ALIASES[body.move] ?? body.move) : null;
+    // Pace every move (game moves and wait), then read the session, so the answer reflects the time we held it.
+    if (name !== "end_session") await paceByteMove(id);
+    let live = (await syncSession(id, true))!;
     const s = live.rec.session;
     if (s.status === "session_over") return c.json(await sessionJson(live, "The live is over. No more moves are accepted."));
     if (name === "wait") return c.json(await sessionJson(live));
