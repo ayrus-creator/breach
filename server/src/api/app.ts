@@ -7,6 +7,10 @@ import { newRun, vaultKindFor, applyMove, publicState, movesHash, type Move, typ
 import { newSeed, seedHash, sha256Hex } from "../engine/layout.js";
 import { RULES, DOORS, type Door } from "../engine/rules.js";
 import type { DayRecord, Store } from "../store/store.js";
+import {
+  SESSION, newSession, finishRun, startNextRun, sessionState, sessionTurn, subRunTokenHash,
+  type Session, type SessionRecord,
+} from "../engine/session.js";
 import type { ChainRun } from "../chain/solana.js";
 import { homePage, playPage, votePage, watchPage } from "./pages.js";
 
@@ -28,6 +32,8 @@ export type AppOptions = {
   storeKind?: "supabase" | "memory";
   /** Solana writer (chain/solana.ts BreachChain). Optional: without it the game runs off-chain. */
   chain?: ChainWriter | null;
+  /** Clock in ms. Tests override it to skip through intermissions and idle time. */
+  now?: () => number;
 };
 
 /** What the API needs from the chain. BreachChain implements it; tests pass a fake. */
@@ -52,6 +58,7 @@ export function createApp(opts: AppOptions) {
   const { store } = opts;
   const today = opts.today ?? (() => utcDay());
   const makeSeed = opts.makeSeed ?? (() => newSeed());
+  const clock = opts.now ?? (() => Date.now());
   const app = new Hono();
 
   // CORS on the JSON API so the watch page (inside Byte's iframe) and phones can call it.
@@ -125,7 +132,11 @@ export function createApp(opts: AppOptions) {
   }
 
   app.get("/", (c) => c.html(homePage()));
-  app.get("/health", (c) => c.json({ ok: true, store: opts.storeKind ?? "memory" }));
+  app.get("/health", (c) => c.json({
+    ok: true, store: opts.storeKind ?? "memory",
+    // Only shown when Supabase is on but its sessions table is missing (re-run supabase/schema.sql).
+    ...((store as { sessionsInMemory?: boolean }).sessionsInMemory ? { sessions: "memory" } : {}),
+  }));
 
   app.get("/api/days/today", async (c) => {
     const d = await getDay(today());
@@ -134,59 +145,122 @@ export function createApp(opts: AppOptions) {
     return c.json({ day: d.day, seed_hash: d.seed_hash, revealed: d.revealed, seed: d.revealed ? d.seed : null, onchain });
   });
 
+  /** A new run on today's sealed vault. Every run gets its own vault from the day seed + run id (vaultKindFor). */
+  async function createRun(player: string, mode: "human" | "byte", token_hash: (run_id: string) => string) {
+    const day = await getDay(today());
+    await ensureCommitted(day); // the vault is sealed on Solana before the first door opens
+    const run_id = randomBytes(6).toString("hex");
+    const run = newRun({ run_id, player, mode, day: day.day, seed: day.seed, vault: vaultKindFor(mode, day.day) });
+    await store.createRun({ run, token_hash: token_hash(run_id) });
+    return run;
+  }
+
+  // ---- Byte marathon sessions (engine/session.ts) ----
+  type Live = { rec: SessionRecord; run: Run };
+  /**
+   * Load a session and bring it up to date with the clock: idle for 10 min -> session_over; current run
+   * finished -> intermission; intermission over -> the next run starts (fresh vault, floor 1).
+   * `touch` = this request came from the agent (valid play token): it counts as activity.
+   * Saves with compare-and-set, so concurrent requests (Byte + the watch page) start the next run only once.
+   */
+  async function syncSession(id: string, touch = false): Promise<Live | null> {
+    let live: Live | null = null;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const rec = await store.getSession(id);
+      if (!rec) return null;
+      const s = rec.session;
+      let run = (await store.getRun(s.current_run_id))!.run;
+      const next: Session = structuredClone(s);
+      const now = clock();
+      let changed = false;
+      if (next.status !== "session_over" && now - next.last_activity >= SESSION.idleMs) {
+        next.status = "session_over"; next.ended_reason = "idle"; next.intermission_until = null; changed = true;
+      }
+      if (next.status === "session_over") { live = { rec: { ...rec, session: next }, run }; if (!changed) return live; }
+      else {
+        if (touch && now - next.last_activity >= SESSION.touchMs) { next.last_activity = now; changed = true; }
+        if (next.status === "playing" && run.status !== "playing") { finishRun(next, run, now); changed = true; }
+        if (next.status === "intermission" && now >= (next.intermission_until ?? 0)) {
+          const fresh = await createRun(next.player, "byte", () => subRunTokenHash(next.session_id));
+          startNextRun(next, run, fresh);
+          run = fresh;
+          changed = true;
+        }
+        live = { rec: { ...rec, session: next }, run };
+        if (!changed) return live;
+      }
+      next.version = s.version + 1;
+      if (await store.saveSession(next, s.version)) return live;
+      // Someone else saved first: read again and redo.
+    }
+    return live;
+  }
+
+  const sessionJson = async (live: Live, error: string | null = null) =>
+    sessionState(live.rec.session, live.run, clock(), {
+      crowd: await crowdFor(live.run), error, receipt_tx: live.run.receipt_tx ?? null,
+    });
+
+  const tokenOk = (header: string | undefined, hash: string) => {
+    const token = (header ?? "").replace(/^Bearer\s+/i, "");
+    return !!token && sha256Hex(token) === hash;
+  };
+
   // Start a run: one call returns the full state plus the play token.
+  // mode "byte" starts a marathon SESSION: same run_id + play token for the whole stream, runs back to back.
   app.post("/api/runs", async (c) => {
     const body = await c.req.json().catch(() => ({}));
     const mode = body.mode === "byte" ? "byte" : "human";
     const player = cleanName(body.player) || (mode === "byte" ? "Byte" : "anon");
-    const day = await getDay(today());
-    await ensureCommitted(day); // the vault is sealed on Solana before the first door opens
-    const run_id = randomBytes(6).toString("hex");
     const play_token = randomBytes(24).toString("hex");
-    // Every run gets its own vault from the sealed day seed + run id (Byte from 20261211, humans from 20261212).
-    const run = newRun({ run_id, player, mode, day: day.day, seed: day.seed, vault: vaultKindFor(mode, day.day) });
-    await store.createRun({ run, token_hash: sha256Hex(play_token) });
-    return c.json({ ...(await stateJson(run)), play_token }, 201);
+    if (mode === "human") {
+      const run = await createRun(player, "human", () => sha256Hex(play_token));
+      return c.json({ ...(await stateJson(run)), play_token }, 201);
+    }
+    const session_id = randomBytes(6).toString("hex");
+    const run = await createRun(player, "byte", () => subRunTokenHash(session_id));
+    const session = newSession({ session_id, player, first_run_id: run.run_id, now: clock() });
+    await store.createSession({ session, token_hash: sha256Hex(play_token) });
+    return c.json({ ...(await sessionJson({ rec: { session, token_hash: "" }, run })), play_token }, 201);
   });
 
-  // Read state. No side effects; finished runs keep answering with the final state.
+  // Read state. No side effects from the request itself; finished runs (and ended sessions) keep answering
+  // with the final state. A session moves on with the clock (intermission -> next run), whoever asks.
   app.get("/api/runs/:id", async (c) => {
-    const rec = await loadRun(c.req.param("id"));
+    const id = c.req.param("id");
+    const peek = await store.getSession(id);
+    if (peek) {
+      const live = await syncSession(id, tokenOk(c.req.header("Authorization"), peek.token_hash));
+      return c.json(await sessionJson(live!));
+    }
+    const rec = await loadRun(id);
     if (!rec) return c.json({ error: "No run with that id." }, 404);
     return c.json(await stateJson(rec.run));
   });
 
-  // Make a move. Game-rule problems (stale turn, illegal move, run over) come back as 200 + state + `error`
-  // sentence, so an agent always gets the full state to recover from. Auth/format problems are 4xx.
-  app.post("/api/runs/:id/moves", async (c) => {
-    const rec = await loadRun(c.req.param("id"));
-    if (!rec) return c.json({ error: "No run with that id." }, 404);
-    const token = (c.req.header("Authorization") ?? "").replace(/^Bearer\s+/i, "");
-    if (!token || sha256Hex(token) !== rec.token_hash)
-      return c.json({ ...(await stateJson(rec.run, "Missing or wrong play token (Authorization: Bearer <play_token>).")) }, 401);
-
-    const body = await c.req.json().catch(() => null);
-    if (!body || typeof body !== "object") return c.json(await stateJson(rec.run, "Body must be JSON like {\"move\":\"open_door\",\"door\":\"left\",\"turn\":0}."), 400);
+  /** Body -> engine move, or a sentence saying what is wrong. */
+  function parseMove(body: any): { move: Move; turn: number | undefined } | { error: string; status: 200 | 400 } {
+    if (!body || typeof body !== "object") return { error: "Body must be JSON like {\"move\":\"open_door\",\"door\":\"left\",\"turn\":0}.", status: 400 };
     const name = MOVE_ALIASES[body.move] ?? body.move;
     let move: Move;
     if (name === "open_door") {
-      if (!isDoor(body.door)) return c.json(await stateJson(rec.run, `open_door needs "door": one of ${DOORS.join(", ")}.`));
+      if (!isDoor(body.door)) return { error: `open_door needs "door": one of ${DOORS.join(", ")}.`, status: 200 };
       move = { move: "open_door", door: body.door };
     } else move = { move: name } as Move;
-
     // `turn` is optional (Byte can't template it from state), but if sent it must match: stale moves are rejected.
     const turn = body.turn === undefined || body.turn === null || body.turn === "" ? undefined : Number(body.turn);
-    if (turn !== undefined && !Number.isInteger(turn)) return c.json(await stateJson(rec.run, "turn must be an integer."));
+    if (turn !== undefined && !Number.isInteger(turn)) return { error: "turn must be an integer.", status: 200 };
+    return { move, turn };
+  }
 
-    const before = rec.run;
+  /** Apply a move to a stored run (compare-and-set), judge crowd votes, write the receipt if it ended. */
+  async function playMove(before: Run, move: Move, turn: number | undefined): Promise<{ run: Run; error: string | null }> {
     const res = applyMove(before, move, turn);
-    if (res.error) return c.json(await stateJson(before, res.error));
-
+    if (res.error) return { run: before, error: res.error };
     if (!(await store.saveRun(res.run, before.turn))) {
       const fresh = (await loadRun(before.run_id))!;
-      return c.json(await stateJson(fresh.run, "Another move landed first. Read the state and try again."));
+      return { run: fresh.run, error: "Another move landed first. Read the state and try again." };
     }
-
     // Judge crowd votes for the floor that was just resolved: a vote is "right" if that door was safe.
     if (before.mode === "byte" && move.move === "open_door") {
       const votes = await store.getVotes(before.run_id, before.floor);
@@ -196,7 +270,63 @@ export function createApp(opts: AppOptions) {
       if (results.size) await store.addVoterResults(results);
     }
     if (res.run.status !== "playing") recordReceipt(res.run);
-    return c.json(await stateJson(res.run));
+    return { run: res.run, error: null };
+  }
+
+  /** Moves on a Byte session: game moves go to the current run; plus "wait" and "end_session". */
+  async function sessionMove(c: any, id: string, peek: SessionRecord) {
+    if (!tokenOk(c.req.header("Authorization"), peek.token_hash)) {
+      const live = await syncSession(id);
+      return c.json(await sessionJson(live!, "Missing or wrong play token (Authorization: Bearer <play_token>)."), 401);
+    }
+    let live = (await syncSession(id, true))!;
+    const body = await c.req.json().catch(() => null);
+    const name = body && typeof body === "object" ? (MOVE_ALIASES[body.move] ?? body.move) : null;
+    const s = live.rec.session;
+    if (s.status === "session_over") return c.json(await sessionJson(live, "The live is over. No more moves are accepted."));
+    if (name === "wait") return c.json(await sessionJson(live));
+    if (name === "end_session") {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const cur = live.rec.session;
+        const next: Session = { ...structuredClone(cur), status: "session_over", ended_reason: "end_session", intermission_until: null, version: cur.version + 1 };
+        if (await store.saveSession(next, cur.version)) return c.json(await sessionJson({ ...live, rec: { ...live.rec, session: next } }));
+        live = (await syncSession(id))!;
+        if (live.rec.session.status === "session_over") break;
+      }
+      return c.json(await sessionJson(live));
+    }
+    if (s.status === "intermission") {
+      const n = Math.max(0, Math.ceil(((s.intermission_until ?? 0) - clock()) / 1000));
+      return c.json(await sessionJson(live, `Intermission, wait: the next vault opens in ${n}s. Recap the run, then use wait.`), 409);
+    }
+    const parsed = parseMove(body);
+    if ("error" in parsed) return c.json(await sessionJson(live, parsed.error), parsed.status);
+    // Turns are counted across the whole session, so a move from an earlier run is stale too.
+    const now = sessionTurn(s, live.run);
+    if (parsed.turn !== undefined && parsed.turn !== now)
+      return c.json(await sessionJson(live, `Stale move: you sent turn ${parsed.turn} but the current turn is ${now}. Read the state and try again.`));
+    const out = await playMove(live.run, parsed.move, undefined);
+    if (out.error) return c.json(await sessionJson({ ...live, run: out.run }, out.error));
+    // If that move ended the run, this starts the intermission (and counts the run once).
+    live = (await syncSession(id))!;
+    return c.json(await sessionJson(live));
+  }
+
+  // Make a move. Game-rule problems (stale turn, illegal move, run over) come back as 200 + state + `error`
+  // sentence, so an agent always gets the full state to recover from. Auth/format problems are 4xx.
+  // Byte sessions: a game move during the intermission is a 409 with the full state and a "wait" sentence.
+  app.post("/api/runs/:id/moves", async (c) => {
+    const id = c.req.param("id");
+    const peek = await store.getSession(id);
+    if (peek) return sessionMove(c, id, peek);
+    const rec = await loadRun(id);
+    if (!rec) return c.json({ error: "No run with that id." }, 404);
+    if (!tokenOk(c.req.header("Authorization"), rec.token_hash))
+      return c.json({ ...(await stateJson(rec.run, "Missing or wrong play token (Authorization: Bearer <play_token>).")) }, 401);
+    const parsed = parseMove(await c.req.json().catch(() => null));
+    if ("error" in parsed) return c.json(await stateJson(rec.run, parsed.error), parsed.status);
+    const out = await playMove(rec.run, parsed.move, parsed.turn);
+    return c.json(await stateJson(out.run, out.error));
   });
 
   // Move log for independent checking. Only after the run's day is revealed: earlier it would leak today's doors.
@@ -212,7 +342,14 @@ export function createApp(opts: AppOptions) {
 
   // Viewer vote (Byte runs only). Votes change what Byte knows, never what is behind the doors.
   app.post("/api/runs/:id/votes", async (c) => {
-    const rec = await loadRun(c.req.param("id"));
+    const id = c.req.param("id");
+    let rec: { run: Run } | null;
+    if (await store.getSession(id)) {
+      const live = (await syncSession(id))!;
+      if (live.rec.session.status === "intermission") return c.json({ error: "Between runs: voting opens when the next vault starts." }, 400);
+      if (live.rec.session.status === "session_over") return c.json({ error: "The live is over." }, 400);
+      rec = { run: live.run }; // votes belong to the run being played, so they reset every run
+    } else rec = await loadRun(id);
     if (!rec) return c.json({ error: "No run with that id." }, 404);
     const body = await c.req.json().catch(() => ({}));
     const voter = cleanName(body.voter);

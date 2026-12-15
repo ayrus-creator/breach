@@ -96,13 +96,14 @@ describe.skipIf(!haveSupabase)("restart", () => {
     if (created.length) await db.from("runs").delete().in("run_id", created);
     await db.from("runs").delete().like("run_id", `${tag}-%`);
     await db.from("days").delete().eq("day", TEST_DAY);
+    if (created.length) await db.from("sessions").delete().in("session_id", created);
   });
 
-  it("a run survives a server restart and can keep playing", { timeout: 60_000 }, async () => {
+  it("a Byte session (and its run) survives a server restart and can keep playing", { timeout: 60_000 }, async () => {
     await boot();
     expect(await (await fetch(base + "/health")).json()).toEqual({ ok: true, store: "supabase" });
     const s = await (await fetch(base + "/api/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ player: "restart-test", mode: "byte" }) })).json();
-    created.push(s.run_id);
+    created.push(s.run_id, s.current_run_id);
     const auth = { "Content-Type": "application/json", Authorization: "Bearer " + s.play_token };
     const moved = await (await fetch(`${base}/api/runs/${s.run_id}/moves`, { method: "POST", headers: auth, body: JSON.stringify({ move: "scan" }) })).json();
     expect(moved.turn).toBe(1);
@@ -114,7 +115,8 @@ describe.skipIf(!haveSupabase)("restart", () => {
     expect(after).toEqual(moved);
     const out = await (await fetch(`${base}/api/runs/${s.run_id}/moves`, { method: "POST", headers: auth, body: JSON.stringify({ move: "cash_out" }) })).json();
     expect(out.error).toBeNull();
-    expect(out.status).toBe("cashed_out");
+    expect(out.status).toBe("intermission"); // marathon: the run ended, the session goes on
+    expect(out.last_result).toMatchObject({ run_id: s.current_run_id, status: "cashed_out" });
     await kill();
   });
 });

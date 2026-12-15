@@ -330,15 +330,27 @@ $("snd").onclick = (e) => { e.stopPropagation(); BreachSound.setOn(!BreachSound.
 for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => BreachSound.gesture(), true);
 BreachSound.autostart();
 let last = null;
+// Byte sessions run heists back to back under one id. The scene draws one run at a time, so give it the run being
+// played (current_run_id); during the break it shows that run's result plus the countdown (s.marathon).
+function view(s) {
+  if (!s.session) return s;
+  const inter = s.status === "intermission", over = s.status === "session_over";
+  const runStatus = s.result ? s.result.outcome : "playing";
+  return { ...s, run_id: s.current_run_id, status: inter || over ? runStatus : s.status, done: inter || over ? runStatus !== "playing" || over : false,
+    marathon: { ...s.session, intermission: inter, next_run_in: s.next_run_in, over: over } };
+}
 const scene = BreachScene.create($("scene"), { side: "crowd", live: true, link: $("receipt"), cluster: ${js(cluster())}, qr: ${js(voteUrl ? qrRows(voteUrl) : null)} });
 async function tick() {
   try {
     const r = await fetch("/api/runs/" + encodeURIComponent(RUN_ID));
     const s = await r.json();
     if (!r.ok) { $("status").textContent = s.error || "Run not found."; return; }
-    BreachSound.state(last, s); last = s;
-    scene.update(s);
-    $("status").textContent = s.player + ", floor " + s.floor + "/" + s.max_floors + ", " + s.status + ", loot " + s.loot + ", alarm " + s.alarm + ".";
+    const v = view(s);
+    BreachSound.state(last, v); last = v;
+    scene.update(v);
+    $("status").textContent = (s.session ? "Run " + s.session.run_number + ", total loot " + s.session.total_loot + ". " : "") +
+      (s.status === "intermission" ? "Next run in " + s.next_run_in + "s. " : "") +
+      s.player + ", floor " + s.floor + "/" + s.max_floors + ", " + s.status + ", loot " + s.loot + ", alarm " + s.alarm + ".";
     $("warning").textContent = s.warning || "";
     const c = s.crowd;
     $("crowd").textContent = c ? "Crowd: left " + c.votes.left + ", middle " + c.votes.middle + ", right " + c.votes.right + "." : "";
@@ -393,12 +405,16 @@ function paint() {
   if (!st) return;
   const c = st.crowd;
   if (st.error && !st.floor) { $("status").textContent = st.error; return; }
-  $("status").innerHTML = st.done ? "The run is over: <b>" + st.status.replace("_", " ") + "</b>, score " + st.score + "."
-    : "Byte is on <b>floor " + st.floor + " / " + st.max_floors + "</b> · alarm " + st.alarm + " · " + st.hp + " hp. Which door should it open?";
+  const k = (st.current_run_id || st.run_id) + ":" + st.floor; // votes reset every run
+  const open = !st.done && st.status !== "intermission";
+  $("status").innerHTML = st.status === "session_over" ? "The live is over. Thanks for playing along!"
+    : st.status === "intermission" ? "Run " + st.session.run_number + " is over: <b>" + st.last_result.status.replace("_", " ") + "</b>, score " + st.last_result.score + ". A fresh vault opens in " + st.next_run_in + "s, then vote again."
+    : st.done ? "The run is over: <b>" + st.status.replace("_", " ") + "</b>, score " + st.score + "."
+    : (st.session ? "Run " + st.session.run_number + " · " : "") + "Byte is on <b>floor " + st.floor + " / " + st.max_floors + "</b> · alarm " + st.alarm + " · " + st.hp + " hp. Which door should it open?";
   for (const b of document.querySelectorAll("[data-door]")) {
     const d = b.dataset.door;
-    b.disabled = st.done || st.mode !== "byte";
-    b.classList.toggle("mine", mine[st.floor] === d);
+    b.disabled = !open || st.mode !== "byte";
+    b.classList.toggle("mine", mine[k] === d);
     $("c-" + d).textContent = c ? c.votes[d] + " votes · " + c.trusted_votes[d] + " trusted" : "";
   }
 }
@@ -411,7 +427,7 @@ for (const b of document.querySelectorAll("[data-door]")) b.onclick = async () =
   const r = await fetch("/api/runs/" + encodeURIComponent(RUN_ID) + "/votes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ voter, door: b.dataset.door }) });
   const out = await r.json();
   if (!r.ok) { $("msg").className = "msg err"; $("msg").textContent = out.error || "Vote failed."; return; }
-  mine[st.floor] = b.dataset.door;
+  mine[(st.current_run_id || st.run_id) + ":" + st.floor] = b.dataset.door;
   $("msg").className = "msg"; $("msg").textContent = "Voted " + b.dataset.door + " for floor " + st.floor + ".";
   if (out.crowd && st) st.crowd = out.crowd;
   paint();

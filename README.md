@@ -103,9 +103,9 @@ Viewers (votes) ──┘    (game engine)        └── Solana devnet: breac
 
 | Method | Path | What it does |
 |---|---|---|
-| `POST` | `/api/runs` | Start a run: `{ "player": "name", "mode": "human" \| "byte" }`. Returns the full state and a `play_token`. |
+| `POST` | `/api/runs` | Start a run: `{ "player": "name", "mode": "human" \| "byte" }`. Returns the full state and a `play_token`. `"byte"` starts a marathon session (see below). |
 | `GET` | `/api/runs/:id` | Current state (no side effects) |
-| `POST` | `/api/runs/:id/moves` | `Authorization: Bearer <play_token>`, body `{ "move": "open_door" \| "scan" \| "cash_out", "door"?, "turn"? }`. `turn` is optional; if sent, stale turns are rejected. |
+| `POST` | `/api/runs/:id/moves` | `Authorization: Bearer <play_token>`, body `{ "move": "open_door" \| "scan" \| "cash_out", "door"?, "turn"? }`. `turn` is optional; if sent, stale turns are rejected. Byte sessions also take `"wait"` and `"end_session"`. |
 | `POST` | `/api/runs/:id/votes` | Viewer vote for a Byte run: `{ "door", "voter" }` |
 | `GET` | `/api/days/today` | Today's seed hash, the seed once revealed, and the on-chain vault account |
 | `GET` | `/api/runs/:id/replay` | The run's move log, only after its day is revealed (for `verify`) |
@@ -114,6 +114,15 @@ Viewers (votes) ──┘    (game engine)        └── Solana devnet: breac
 | `GET` | `/health` | Health check |
 
 Every response returns the full game state. A finished run keeps returning its final state.
+
+### Byte marathon sessions
+
+A Byte stream is one nonstop heist. `POST /api/runs` with `"mode": "byte"` creates a **session**: its `run_id` and `play_token` stay the same for the whole stream, and inside it the server plays runs back to back.
+
+- `GET /api/runs/<session id>` returns the current run's normal state plus `session { run_number, runs_completed, total_loot, best_score, escapes, best_floor }` and `current_run_id`, the run being played.
+- When a run ends, `status` is `"intermission"` for 8 seconds, with `last_result { run_id, status, score, floor }` and a `next_run_in` countdown. Then a fresh vault starts by itself (new run id, floor 1). Game moves during the break get a `409` with the full state and a "wait" sentence; `"wait"` is always fine.
+- The session ends only when the live does: after 10 minutes without a request carrying the play token (the watch page's polling doesn't count), or on `"end_session"`. Then `status` is `"session_over"` and stays that way.
+- Every run inside a session is an ordinary run: its own vault (`sha256(day seed:run:<run id>)`), its own on-chain receipt, its own `/api/runs/<run id>/replay`. To verify one, use its run id (`last_result.run_id` or `current_run_id`), not the session id.
 
 ## Run it locally
 
@@ -162,6 +171,8 @@ Program: `cd program && anchor build && anchor deploy --provider.cluster devnet 
 - The `/play`, `/watch` and `/vote` pages: pixel art (the Thief vs Argent Tower) drawn in code on canvas with no image files, the QR code for voting, and generative Web Audio sound with no audio files
 - The Byte integration and manifest ([`BREACH.md`](BREACH.md)), crowd votes with trusted voters
 - The Render deploy ([`render.yaml`](render.yaml)) and this README
+
+Added after the submission deadline (December 2026): Byte marathon sessions (nonstop runs per stream, with the scoreboard and intermission card on `/watch`).
 
 From before the hackathon there is only general Solana/Anchor knowledge and open-source libraries ([Hono](https://hono.dev), TypeScript, Vitest, tsx, Anchor, LiteSVM, @solana/web3.js, @supabase/supabase-js, qrcode). AI coding assistants were used to help write the code, which the hackathon rules allow.
 

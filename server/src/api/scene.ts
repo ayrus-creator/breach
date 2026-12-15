@@ -696,11 +696,19 @@ window.BreachScene = (function () {
     let doneT0 = null, doneFresh = false;
     let shownLoot = 0;
     let lastT = 0;
+    // Marathon (Byte sessions): s.marathon = { run_number, runs_completed, total_loot, best_score, escapes,
+    // intermission, next_run_in, over }. nextAtT = when the next vault opens (our clock); fadeT0 = new run arrived.
+    let nextAtT = null, fadeT0 = null;
     const now = () => performance.now() / 1000;
 
     function update(s) {
       if (!s || !Array.isArray(s.doors)) return;
       const t = now();
+      if (st && st.run_id !== s.run_id && s.marathon) { fadeT0 = t; nextAtT = null; }
+      if (s.marathon && s.marathon.intermission && s.marathon.next_run_in != null) {
+        const at = t + s.marathon.next_run_in;
+        if (nextAtT === null || at < nextAtT) nextAtT = at; // next_run_in is rounded up: keep the earliest estimate
+      } else if (!s.marathon || !s.marathon.intermission) nextAtT = null;
       if (st && st.run_id !== s.run_id) { opened = {}; prev = null; st = null; anim = null; lastEventKey = null; flashes = {}; doneT0 = null; shownLoot = 0; }
       if (!st) shownLoot = s.done ? s.score : s.loot;
       const e = s.last_event;
@@ -1263,7 +1271,8 @@ window.BreachScene = (function () {
           R(x + 6, yy + 9, bw, 4, "#1e2048"); R(x + 6, yy + 9, Math.round((bw * c.votes[d]) / max), 4, "#3ff0ff");
           R(x + 6, yy + 14, bw, 3, "#1e2048"); R(x + 6, yy + 14, Math.round((bw * c.trusted_votes[d]) / max), 3, "#ffd23f");
         });
-      } else { text("VOTES OPEN", x + 6, 26, "#b8c0ff"); text("ON BYTE RUNS", x + 6, 36, "#b8c0ff"); }
+      } else if (s && s.marathon && s.marathon.intermission) { text("NEW VOTES", x + 6, 26, "#b8c0ff"); text("WHEN THE NEXT", x + 6, 36, "#b8c0ff"); text("VAULT OPENS", x + 6, 46, "#b8c0ff"); }
+      else { text("VOTES OPEN", x + 6, 26, "#b8c0ff"); text("ON BYTE RUNS", x + 6, 36, "#b8c0ff"); }
       // QR
       let y = 90;
       if (opts.qr) {
@@ -1335,6 +1344,9 @@ window.BreachScene = (function () {
       const s = st;
       if (!s) return opts.idle || "WAITING FOR THE THIEF...";
       const who = displayName(s);
+      const mm = s.marathon;
+      if (mm && mm.over) return "THE LIVE IS OVER · " + mm.runs_completed + " RUNS · TOTAL LOOT " + mm.total_loot + " · " + mm.escapes + " ESCAPES";
+      if (mm && mm.intermission && nextAtT !== null) return "RUN #" + mm.run_number + " IS OVER · A FRESH VAULT OPENS IN " + Math.max(0, Math.ceil(nextAtT - t)) + "S";
       if (s.done) {
         if (s.status === "escaped") return who + " ESCAPED OVER THE ROOFTOPS · SCORE " + s.score;
         if (s.status === "cashed_out") return who + " SLIPPED OUT ON FLOOR " + s.floor + " · SCORE " + s.score;
@@ -1367,7 +1379,10 @@ window.BreachScene = (function () {
       const s = st;
       const link = opts.link;
       if (!s || !s.done) { if (link) link.style.display = "none"; return; }
-      const delay = doneFresh ? (s.status === "busted" ? 2.4 : 4.2) : 0;
+      const mm = s.marathon;
+      if (mm && mm.over) { overCard(mm); if (link) link.style.display = "none"; return; }
+      // Marathon: the break is 8 s, so the card comes up sooner and carries the countdown.
+      const delay = doneFresh ? (mm ? (s.status === "busted" ? 2 : 1.6) : s.status === "busted" ? 2.4 : 4.2) : 0;
       if (t - doneT0 < delay) { if (link) link.style.display = "none"; return; }
       const T = { escaped: ["ESCAPED", "#4dff9a"], cashed_out: ["CASHED OUT", "#ffe066"], busted: ["BUSTED", "#ff2d55"] }[s.status] || [String(s.status).toUpperCase(), "#fff"];
       const cx = mode === "watch" ? 250 : W / 2, w = 252, h = 106, x = cx - w / 2, y = 112;
@@ -1375,8 +1390,16 @@ window.BreachScene = (function () {
       R(x + 4, y + 4, w - 8, 1, "rgba(255,255,255,0.1)");
       textC(T[0], cx, y + 10, T[1], 3, "#000");
       textC("SCORE " + s.score, cx, y + 40, "#ffffff", 2, "#000");
-      const fl = "FLOORS " + (s.result ? s.result.floors_cleared : "?") + "/" + s.max_floors + " · " + displayName(s);
+      const fl = mm ? "RUN #" + mm.run_number + " · FLOOR " + Math.min(s.floor, s.max_floors) + "/" + s.max_floors + " · " + displayName(s)
+        : "FLOORS " + (s.result ? s.result.floors_cleared : "?") + "/" + s.max_floors + " · " + displayName(s);
       textC(fl, cx, y + 62, "#b8c0ff");
+      if (mm && mm.intermission && nextAtT !== null) {
+        const n = Math.max(0, Math.ceil(nextAtT - t));
+        const lbl = n > 0 ? "NEXT RUN IN " + n + "..." : "NEW VAULT...";
+        const pw = textW(lbl, 2) + 16;
+        panel(cx - pw / 2, y + h + 4, pw, 22, "rgba(8,8,28,0.95)", Math.floor(t * 2) % 2 ? "#ffd23f" : "#ff4fa8");
+        textC(lbl, cx, y + h + 8, "#ffd23f", 2, "#000");
+      }
       const tx = s.result && s.result.receipt_tx;
       if (tx) {
         const lbl = "RECEIPT ON SOLANA >";
@@ -1391,6 +1414,46 @@ window.BreachScene = (function () {
       } else {
         textC(s.status === "busted" ? "THE TOWER KEEPS ITS GOLD" : t - doneT0 < 40 ? "WRITING RECEIPT TO SOLANA..." : "", cx, y + 82, "#6a74b8");
         if (link) link.style.display = "none";
+      }
+    }
+
+    function overCard(mm) {
+      const cx = mode === "watch" ? 250 : W / 2, w = 252, h = 96, x = cx - w / 2, y = 112;
+      panel(x, y, w, h, "rgba(8,8,28,0.95)", "#c04dff");
+      textC("LIVE OVER", cx, y + 10, "#c04dff", 3, "#000");
+      textC("TOTAL LOOT " + mm.total_loot, cx, y + 40, "#ffffff", 2, "#000");
+      textC(mm.runs_completed + " RUNS · BEST " + mm.best_score + " · " + mm.escapes + " ESCAPES", cx, y + 64, "#b8c0ff");
+      textC("THANKS FOR WATCHING", cx, y + 78, "#6a74b8");
+    }
+    // Watch page, Byte sessions: run number + stream scoreboard under the floor close-up (clear of the avatar box).
+    function marathonHud() {
+      const mm = st && st.marathon;
+      if (!mm || mode !== "watch") return;
+      const x = INSET.x, y = INSET.y + INSET.h + 4, w = INSET.w, h = 36;
+      panel(x, y, w, h, "rgba(10,10,34,0.9)", "#ffd23f");
+      text("RUN #" + mm.run_number, x + 6, y + 6, "#ffd23f", 2, "#3a2a00");
+      const rows = [["TOTAL LOOT", mm.total_loot], ["BEST SCORE", mm.best_score], ["ESCAPES", mm.escapes]];
+      rows.forEach((r, i) => {
+        const yy = y + 4 + i * 10, v = String(r[1]);
+        text(r[0], x + 92, yy, "#b8c0ff");
+        text(v, x + w - 6 - textW(v), yy, "#ffffff");
+      });
+    }
+    // Smooth hand-over between runs: dim to black as the countdown ends, then fade into the fresh vault.
+    function runFade(t) {
+      let a = 0;
+      if (st && st.marathon && st.marathon.intermission && nextAtT !== null) a = clamp((t - (nextAtT - 0.6)) / 0.6, 0, 1) * 0.92;
+      if (fadeT0 !== null) {
+        const k = t - fadeT0;
+        if (k < 1.4) a = Math.max(a, 0.92 * (1 - ease(clamp((k - 0.3) / 1.1, 0, 1))));
+        else fadeT0 = null;
+      }
+      if (a <= 0) return;
+      R(0, 0, W, H, "rgba(4,2,16," + a.toFixed(3) + ")");
+      if (a > 0.5 && st && st.marathon) {
+        const n = st.marathon.intermission ? st.marathon.run_number + 1 : st.marathon.run_number;
+        textC("RUN #" + n, mode === "watch" ? 250 : W / 2, 150, "#ffd23f", 4, "#3a2a00");
+        textC("A FRESH VAULT", mode === "watch" ? 250 : W / 2, 188, "#3ff0ff", 2, "#000");
       }
     }
 
@@ -1468,6 +1531,8 @@ window.BreachScene = (function () {
       if (mode === "watch") { drawCloseup(ctx, INSET.x, INSET.y, t); sidePanel(t); }
       if (s && s.status === "busted" && lvl === 3 && (!doneFresh || t - doneT0 < 2.4) && Math.floor(t * 4) % 2) textC("BUSTED", mode === "watch" ? 250 : W / 2, 150, "#ff2d55", 4, "#000");
       resultCard(t);
+      marathonHud();
+      runFade(t);
       if (cctx) {
         cctx.setTransform(1, 0, 0, 1, 0, 0);
         X = cctx;

@@ -2,6 +2,7 @@
 // can be swapped for Supabase Postgres later without touching game or HTTP code.
 import type { Run } from "../engine/engine.js";
 import type { Door } from "../engine/rules.js";
+import type { Session, SessionRecord } from "../engine/session.js";
 
 export type DayRecord = {
   day: number; // e.g. 20261128 (UTC date)
@@ -28,6 +29,12 @@ export interface Store {
   getRun(runId: string): Promise<RunRecord | null>;
   /** Compare-and-set: saves only if the stored run is still at `prevTurn`. Returns false if someone moved first. */
   saveRun(run: Run, prevTurn: number): Promise<boolean>;
+
+  /** Byte marathon sessions (engine/session.ts). Same compare-and-set idea as runs, on session.version. */
+  createSession(rec: SessionRecord): Promise<void>;
+  getSession(sessionId: string): Promise<SessionRecord | null>;
+  /** Saves only if the stored session is still at `prevVersion`. Returns false if someone saved first. */
+  saveSession(session: Session, prevVersion: number): Promise<boolean>;
 
   /** One vote per voter per floor; a later vote replaces the earlier one. */
   putVote(runId: string, floor: number, voter: string, door: Door): Promise<void>;

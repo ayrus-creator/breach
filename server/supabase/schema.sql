@@ -28,6 +28,18 @@ create table if not exists runs (
 );
 create index if not exists runs_day_score on runs (day, score desc);
 
+-- Byte marathon sessions: one row per Byte stream. Each run inside it is a normal row in `runs`.
+create table if not exists sessions (
+  session_id text    primary key,
+  player     text    not null,
+  status     text    not null,             -- playing | intermission | session_over
+  version    integer not null,             -- copied out of `session` so saves can compare-and-set on it
+  token_hash text    not null,             -- sha256 of the session's play token
+  session    jsonb   not null,             -- the full Session object from engine/session.ts
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 create table if not exists votes (
   run_id text    not null,
   floor  integer not null,
@@ -44,6 +56,7 @@ create table if not exists voter_stats (
 
 alter table days        enable row level security;
 alter table runs        enable row level security;
+alter table sessions    enable row level security;
 alter table votes       enable row level security;
 alter table voter_stats enable row level security;
 

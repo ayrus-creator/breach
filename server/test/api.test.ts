@@ -288,10 +288,21 @@ describe("Byte manifest (BREACH.md)", () => {
     expect((await call("scan")).error).toBeNull();
     expect((await call("open_door", { door: "left" })).error).toBeNull();
     const end = await call("cash_out");
-    expect(api.finish.equals).toContain(end.status);
-    expect(typeof end[api.result.score.path]).toBe("number");
+    // Marathon: a run ending is NOT the end of Byte's game. It's an intermission, then the next run.
+    expect(end.status).toBe("intermission");
+    expect(api.finish.equals).toEqual(["session_over"]);
+    expect(api.finish.equals).not.toContain(end.status);
+    const at = (o: any, path: string) => path.split(".").reduce((x, k) => x?.[k], o);
+    expect(typeof at(end, api.result.score.path)).toBe("number");
+    expect(at(end, api.result.win.path)).toBe(false);
+    for (const b of api.bets.filter((b: any) => b.type === "reach")) expect(typeof at(end, b.path)).toBe("number");
+    const waited = await call("wait");
+    expect(waited.error).toBeNull();
+    expect(waited.status).toBe("intermission");
     const state = await (await fetch(base + fill(api.state.path, vars))).json();
-    expect(state).toEqual(end);
+    const noClock = ({ next_run_in, advice, ...rest }: any) => rest; // the countdown may tick between calls
+    expect(noClock(state)).toEqual(noClock(waited));
+    expect(api.actions.map((a: any) => a.name)).not.toContain("end_session"); // only the live ending ends it
     expect(api.watchUrl).toContain("/watch/{{breachRun}}");
     expect(api.result.score.label.length).toBeLessThanOrEqual(12);
     expect(md).not.toMatch(/send the current turn/i);
@@ -316,7 +327,7 @@ describe("Solana wiring (fake chain)", () => {
     await req(`/api/runs/${s.run_id}/moves`, { move: "open_door", door: "left" }, s.play_token);
     const end = await (await req(`/api/runs/${s.run_id}/moves`, { move: "cash_out" }, s.play_token)).json();
     for (let i = 0; i < 50 && !receipts.length; i++) await new Promise((r) => setTimeout(r, 10));
-    expect(receipts).toEqual([{ run_id: s.run_id, day: 20261129, mode: "byte", player: "chain-test", moves_hash: end.result.moves_hash,
+    expect(receipts).toEqual([{ run_id: s.current_run_id, day: 20261129, mode: "byte", player: "chain-test", moves_hash: end.result.moves_hash,
       score: end.score, status: "cashed_out", floors_cleared: end.result.floors_cleared }]);
     let after: any;
     for (let i = 0; i < 50; i++) { after = await (await req(`/api/runs/${s.run_id}`)).json(); if (after.result.receipt_tx) break; await new Promise((r) => setTimeout(r, 10)); }
@@ -362,7 +373,7 @@ describe("fresh vault per Byte run", () => {
     const runs = [];
     for (let i = 0; i < 6; i++) runs.push(await (await post("/api/runs", { player: "Byte", mode: "byte" })).json());
     for (const r of runs) expect(r.vault).toBe("fresh");
-    const layouts = runs.map((r) => JSON.stringify(replay({ run_id: r.run_id, player: "Byte", mode: "byte", day: DAY2, seed: "ef".repeat(32), vault: "fresh" }, []).layout));
+    const layouts = runs.map((r) => JSON.stringify(replay({ run_id: r.current_run_id, player: "Byte", mode: "byte", day: DAY2, seed: "ef".repeat(32), vault: "fresh" }, []).layout));
     expect(new Set(layouts).size).toBeGreaterThan(1);
     const human = await (await post("/api/runs", { player: "h" })).json();
     expect(human.vault).toBe("daily");
@@ -371,10 +382,10 @@ describe("fresh vault per Byte run", () => {
     await post(`/api/runs/${s.run_id}/moves`, { move: "open_door", door: "left" }, s.play_token);
     const end = await (await post(`/api/runs/${s.run_id}/moves`, { move: "cash_out" }, s.play_token)).json();
     await store.markRevealed(DAY2);
-    const pub = await (await app.request(`/api/runs/${s.run_id}/replay`)).json();
+    const pub = await (await app.request(`/api/runs/${s.current_run_id}/replay`)).json();
     expect(pub.vault).toBe("fresh");
-    const again = replay({ run_id: s.run_id, player: pub.player, mode: "byte", day: DAY2, seed: pub.seed, vault: vaultKindFor("byte", DAY2) }, pub.moves);
-    expect([again.score, again.status]).toEqual([end.score, end.status]);
+    const again = replay({ run_id: s.current_run_id, player: pub.player, mode: "byte", day: DAY2, seed: pub.seed, vault: vaultKindFor("byte", DAY2) }, pub.moves);
+    expect([again.score, again.status]).toEqual([end.last_result.score, end.last_result.status]);
   });
 
   it("vault kind follows only from mode and day, so old receipts still verify", () => {
@@ -419,5 +430,172 @@ describe("vote page + QR", () => {
     const v = await vote.text();
     expect(v).toContain('data-door="left"');
     expect(v).toContain("/votes");
+  });
+});
+
+describe("Byte marathon sessions", () => {
+  const DAY4 = 20261215;
+  const SEED4 = "b4".repeat(32);
+  function setup(chain?: any) {
+    const store = new MemoryStore();
+    let t = 1_000_000;
+    const app = createApp({ store, today: () => DAY4, makeSeed: () => SEED4, now: () => t, chain });
+    const send = (path: string, body?: unknown, tok?: string) =>
+      app.request(path, { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json", ...(tok ? { Authorization: "Bearer " + tok } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const json = async (path: string, body?: unknown, tok?: string) => (await send(path, body, tok)).json();
+    return { store, app, send, json, advance: (ms: number) => { t += ms; } };
+  }
+  const start = async (x: ReturnType<typeof setup>) => {
+    const res = await x.send("/api/runs", { player: "Byte", mode: "byte" });
+    expect(res.status).toBe(201);
+    return res.json();
+  };
+
+  it("a finished run shows an 8 s intermission, then a fresh vault starts by itself", async () => {
+    const x = setup();
+    const s = await start(x);
+    expect(s).toMatchObject({ status: "playing", done: false, floor: 1, session: { run_number: 1, runs_completed: 0, total_loot: 0, best_score: 0, escapes: 0 } });
+    const run1 = s.current_run_id;
+    expect(run1).not.toBe(s.run_id);
+    await x.json(`/api/runs/${s.run_id}/moves`, { move: "open_door", door: "left" }, s.play_token);
+    const end = await x.json(`/api/runs/${s.run_id}/moves`, { move: "cash_out" }, s.play_token);
+    if (end.last_result.status !== "busted") expect(end.last_result.status).toBe("cashed_out");
+    expect(end).toMatchObject({ run_id: s.run_id, current_run_id: run1, status: "intermission", done: false, next_run_in: 8, legal_moves: ["wait"] });
+    expect(end.advice).toBe("Run over: recap it for chat; a fresh vault starts in 8s");
+    expect(end.last_result).toMatchObject({ run_id: run1, score: end.score, floor: end.floor });
+    expect(end.session).toMatchObject({ run_number: 1, runs_completed: 1, total_loot: end.score, best_score: end.score });
+
+    x.advance(5_000);
+    expect((await x.json(`/api/runs/${s.run_id}`)).next_run_in).toBe(3);
+    x.advance(3_000);
+    const next = await x.json(`/api/runs/${s.run_id}`);
+    expect(next).toMatchObject({ run_id: s.run_id, status: "playing", floor: 1, loot: 0, hp: RULES.start.hp, next_run_in: null, session: { run_number: 2, runs_completed: 1 } });
+    expect(next.current_run_id).not.toBe(run1);
+    expect(next.turn).toBeGreaterThan(end.turn); // turns keep rising across runs
+    // The same token keeps playing the new run.
+    const m = await x.json(`/api/runs/${s.run_id}/moves`, { move: "open_door", door: "middle" }, s.play_token);
+    expect(m.error).toBeNull();
+    expect(m.current_run_id).toBe(next.current_run_id);
+    // Racing readers start the next run only once.
+    const again = await x.json(`/api/runs/${s.run_id}`);
+    expect(again.session.run_number).toBe(2);
+  });
+
+  it("game moves during the intermission are a friendly 409 with the full state; wait is fine", async () => {
+    const x = setup();
+    const s = await start(x);
+    await x.json(`/api/runs/${s.run_id}/moves`, { move: "cash_out" }, s.play_token);
+    const res = await x.send(`/api/runs/${s.run_id}/moves`, { move: "open_door", door: "left" }, s.play_token);
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.error).toMatch(/Intermission, wait/);
+    expect(body.status).toBe("intermission");
+    expect(body.legal_moves).toEqual(["wait"]);
+    const w = await x.send(`/api/runs/${s.run_id}/moves`, { move: "wait" }, s.play_token);
+    expect(w.status).toBe(200);
+    expect((await w.json()).error).toBeNull();
+    // Votes are closed between runs, and reset for the new run.
+    expect((await x.send(`/api/runs/${s.run_id}/votes`, { voter: "v", door: "left" })).status).toBe(400);
+    x.advance(8_000);
+    const fresh = await x.json(`/api/runs/${s.run_id}`);
+    expect(fresh.crowd).toEqual({ floor: 1, votes: { left: 0, middle: 0, right: 0 }, trusted_votes: { left: 0, middle: 0, right: 0 } });
+    expect((await x.json(`/api/runs/${s.run_id}/votes`, { voter: "v", door: "left" })).ok).toBe(true);
+  });
+
+  it("never ends by itself while the agent keeps playing, across many runs and hours", async () => {
+    const x = setup();
+    const s = await start(x);
+    let st = s;
+    const rand = rng(3);
+    for (let i = 0; i < 400; i++) {
+      x.advance(9 * 60_000); // just under the idle limit between agent calls
+      if (st.status === "intermission") st = await x.json(`/api/runs/${s.run_id}/moves`, { move: "wait" }, s.play_token);
+      else st = await x.json(`/api/runs/${s.run_id}/moves`, BOTS.random(st, rand), s.play_token);
+      expect(st.status).not.toBe("session_over");
+      expect(st.done).toBe(false);
+    }
+    expect(st.session.run_number).toBeGreaterThan(5);
+    expect(st.session.runs_completed).toBeGreaterThanOrEqual(st.session.run_number - 1);
+  });
+
+  it("10 minutes without the agent = session_over (sticky); the watch page polling doesn't keep it alive", async () => {
+    const x = setup();
+    const s = await start(x);
+    for (let i = 0; i < 12; i++) { x.advance(60_000); await x.json(`/api/runs/${s.run_id}`); } // unauthenticated watch polls
+    const over = await x.json(`/api/runs/${s.run_id}`);
+    expect(over).toMatchObject({ status: "session_over", done: true, legal_moves: [] });
+    const late = await x.json(`/api/runs/${s.run_id}/moves`, { move: "open_door", door: "left" }, s.play_token);
+    expect(late.status).toBe("session_over");
+    expect(late.error).toMatch(/live is over/);
+  });
+
+  it("authenticated state reads count as activity", async () => {
+    const x = setup();
+    const s = await start(x);
+    for (let i = 0; i < 4; i++) { x.advance(6 * 60_000); await x.json(`/api/runs/${s.run_id}`, undefined, s.play_token); }
+    expect((await x.json(`/api/runs/${s.run_id}`)).status).toBe("playing");
+  });
+
+  it("end_session ends it at once", async () => {
+    const x = setup();
+    const s = await start(x);
+    const out = await x.json(`/api/runs/${s.run_id}/moves`, { move: "end_session" }, s.play_token);
+    expect(out).toMatchObject({ status: "session_over", done: true });
+    expect((await x.json(`/api/runs/${s.run_id}`)).status).toBe("session_over");
+    expect((await x.send(`/api/runs/${s.run_id}/moves`, { move: "end_session" })).status).toBe(401);
+  });
+
+  it("stale turns from an earlier run are rejected", async () => {
+    const x = setup();
+    const s = await start(x);
+    await x.json(`/api/runs/${s.run_id}/moves`, { move: "cash_out" }, s.play_token);
+    x.advance(8_000);
+    const now = await x.json(`/api/runs/${s.run_id}`);
+    const stale = await x.json(`/api/runs/${s.run_id}/moves`, { move: "scan", turn: 0 }, s.play_token);
+    expect(stale.error).toMatch(/Stale move/);
+    const ok = await x.json(`/api/runs/${s.run_id}/moves`, { move: "scan", turn: now.turn }, s.play_token);
+    expect(ok.error).toBeNull();
+    expect(ok.turn).toBe(now.turn + 1);
+  });
+
+  it("each run gets its own receipt and replays on its own vault (verify works per run)", async () => {
+    const receipts: any[] = [];
+    const chain = { async commitDay() { return "SIGDAY"; }, async recordRun(r: any) { receipts.push(r); return "SIG" + receipts.length; } };
+    const x = setup(chain);
+    const s = await start(x);
+    const played: { run_id: string; score: number; status: string; moves_hash: string }[] = [];
+    let st = s;
+    for (let r = 0; r < 3; r++) {
+      st = await x.json(`/api/runs/${s.run_id}/moves`, { move: "open_door", door: (["left", "middle", "right"] as const)[r] }, s.play_token);
+      if (st.status === "playing") st = await x.json(`/api/runs/${s.run_id}/moves`, { move: "cash_out" }, s.play_token);
+      expect(st.status).toBe("intermission");
+      played.push({ run_id: st.current_run_id, score: st.last_result.score, status: st.last_result.status, moves_hash: st.result.moves_hash });
+      x.advance(8_000);
+      st = await x.json(`/api/runs/${s.run_id}`);
+    }
+    for (let i = 0; i < 50 && receipts.length < 3; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(receipts.map((r) => r.run_id)).toEqual(played.map((p) => p.run_id));
+    expect(new Set(played.map((p) => p.run_id)).size).toBe(3);
+    expect(st.session.total_loot).toBe(played.reduce((a, p) => a + p.score, 0));
+    await x.store.markRevealed(DAY4);
+    for (const p of played) {
+      const pub = await x.json(`/api/runs/${p.run_id}/replay`);
+      expect(pub.moves_hash).toBe(p.moves_hash);
+      const again = replay({ run_id: p.run_id, player: "Byte", mode: "byte", day: DAY4, seed: pub.seed, vault: vaultKindFor("byte", DAY4) }, pub.moves);
+      expect([again.score, again.status]).toEqual([p.score, p.status]);
+    }
+    // A run inside a session can't be moved directly, only through the session.
+    expect((await x.send(`/api/runs/${played[0].run_id}/moves`, { move: "scan" }, s.play_token)).status).toBe(401);
+  });
+
+  it("human mode is unchanged: one run, no session fields, sticky end", async () => {
+    const x = setup();
+    const h = await (await x.send("/api/runs", { player: "h", mode: "human" })).json();
+    expect(h).not.toHaveProperty("session");
+    expect(h).not.toHaveProperty("current_run_id");
+    const end = await x.json(`/api/runs/${h.run_id}/moves`, { move: "cash_out" }, h.play_token);
+    expect(end).toMatchObject({ status: "cashed_out", done: true });
+    x.advance(60 * 60_000);
+    expect((await x.json(`/api/runs/${h.run_id}`)).status).toBe("cashed_out");
   });
 });

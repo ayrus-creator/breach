@@ -1,11 +1,13 @@
 // In-memory Store: everything lives in Maps and is lost on restart. Good for local play and tests.
 import type { Run } from "../engine/engine.js";
 import type { Door } from "../engine/rules.js";
+import type { Session, SessionRecord } from "../engine/session.js";
 import type { DayRecord, RunRecord, Store, VoterStats } from "./store.js";
 
 export class MemoryStore implements Store {
   private days = new Map<number, DayRecord>();
   private runs = new Map<string, RunRecord>();
+  private sessions = new Map<string, SessionRecord>();
   private votes = new Map<string, Map<string, Door>>(); // `${runId}:${floor}` -> voter -> door
   private voters = new Map<string, VoterStats>();
 
@@ -35,6 +37,21 @@ export class MemoryStore implements Store {
     const rec = this.runs.get(run.run_id);
     if (!rec || rec.run.turn !== prevTurn) return false;
     rec.run = structuredClone(run);
+    return true;
+  }
+
+  async createSession(rec: SessionRecord) {
+    if (this.sessions.has(rec.session.session_id)) throw new Error("session id already exists");
+    this.sessions.set(rec.session.session_id, structuredClone(rec));
+  }
+  async getSession(sessionId: string) {
+    const r = this.sessions.get(sessionId);
+    return r ? structuredClone(r) : null;
+  }
+  async saveSession(session: Session, prevVersion: number) {
+    const rec = this.sessions.get(session.session_id);
+    if (!rec || rec.session.version !== prevVersion) return false;
+    rec.session = structuredClone(session);
     return true;
   }
 

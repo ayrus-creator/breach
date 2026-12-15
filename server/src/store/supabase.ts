@@ -3,6 +3,8 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Run } from "../engine/engine.js";
 import type { Door } from "../engine/rules.js";
+import type { Session, SessionRecord } from "../engine/session.js";
+import { MemoryStore } from "./memory.js";
 import type { DayRecord, RunRecord, Store, VoterStats } from "./store.js";
 
 /** Throw a readable error for a failed Supabase call. */
@@ -23,8 +25,20 @@ const runRow = (run: Run) => ({
   updated_at: new Date().toISOString(),
 });
 
+const sessionRow = (s: Session) => ({
+  session_id: s.session_id,
+  player: s.player,
+  status: s.status,
+  version: s.version,
+  session: s,
+  updated_at: new Date().toISOString(),
+});
+
 export class SupabaseStore implements Store {
   private db: SupabaseClient;
+  /** Set by ping() if the sessions table is missing (schema.sql not re-run yet): sessions then live in memory. */
+  private sessionsFallback: MemoryStore | null = null;
+  get sessionsInMemory() { return !!this.sessionsFallback; }
 
   constructor(url: string, serviceKey: string) {
     this.db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -33,6 +47,12 @@ export class SupabaseStore implements Store {
   /** Fails fast at boot if the tables are missing or the key is wrong. */
   async ping() {
     check(await this.db.from("runs").select("run_id").limit(1), "ping (did you run supabase/schema.sql?)");
+    // Sessions were added later. If their table is missing, keep the game up and hold sessions in memory.
+    const ses = await this.db.from("sessions").select("session_id").limit(1);
+    if (ses.error) {
+      console.warn(`Supabase: no "sessions" table (${ses.error.message}). Byte sessions are kept in memory until you re-run supabase/schema.sql.`);
+      this.sessionsFallback = new MemoryStore();
+    }
   }
 
   async getOrCreateDay(day: number, make: () => DayRecord) {
@@ -67,6 +87,26 @@ export class SupabaseStore implements Store {
     const rows = check(
       await this.db.from("runs").update(runRow(run)).eq("run_id", run.run_id).eq("turn", prevTurn).select("run_id"),
       "save run",
+    );
+    return (rows?.length ?? 0) === 1;
+  }
+
+  async createSession(rec: SessionRecord) {
+    if (this.sessionsFallback) return this.sessionsFallback.createSession(rec);
+    check(await this.db.from("sessions").insert({ ...sessionRow(rec.session), token_hash: rec.token_hash }), "create session");
+  }
+
+  async getSession(sessionId: string) {
+    if (this.sessionsFallback) return this.sessionsFallback.getSession(sessionId);
+    const row = check(await this.db.from("sessions").select("session, token_hash").eq("session_id", sessionId).maybeSingle(), "get session");
+    return row ? ({ session: row.session as Session, token_hash: row.token_hash as string } satisfies SessionRecord) : null;
+  }
+
+  async saveSession(session: Session, prevVersion: number) {
+    if (this.sessionsFallback) return this.sessionsFallback.saveSession(session, prevVersion);
+    const rows = check(
+      await this.db.from("sessions").update(sessionRow(session)).eq("session_id", session.session_id).eq("version", prevVersion).select("session_id"),
+      "save session",
     );
     return (rows?.length ?? 0) === 1;
   }
