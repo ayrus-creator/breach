@@ -6,6 +6,7 @@ import { createApp } from "./api/app.js";
 import { pickStore } from "./store/pick.js";
 import { BreachChain } from "./chain/solana.js";
 import { createAutoRevealer } from "./chain/autoreveal.js";
+import { startKeepAlive } from "./keepAlive.js";
 
 const port = Number(process.env.PORT ?? 3000);
 const hostname = process.env.HOST ?? "0.0.0.0";
@@ -42,5 +43,7 @@ serve({ fetch: (req, env) => { poke(); return app.fetch(req, env); }, port, host
   console.log(`  health: http://localhost:${info.port}/health`);
   console.log(chain ? `Solana: ${chain.cluster}, program ${chain.programId.toBase58()}, authority ${chain.authority.toBase58()}` : "Solana: off (set BREACH_AUTHORITY_KEY to seal days and write receipts).");
   if (revealer) console.log(`Auto-reveal: on (next day due: ${revealer.dayToReveal()})`);
+  // Keep the free Render instance awake (it sleeps after 15 idle minutes), so Byte runs start at once.
+  startKeepAlive();
   console.log(kind === "supabase" ? "Store: Supabase Postgres (runs survive restarts)." : "Store: in-memory (runs are lost when the server restarts). Set SUPABASE_URL + SUPABASE_SERVICE_KEY to keep them.");
 });
